@@ -1,0 +1,169 @@
+﻿# 🎯 INÍCIO RÁPIDO - 3 PASSOS
+
+## 📍 Passo 1: Abrir a Pasta do Projeto
+
+```
+C:\Users\Acer\source\repos\App1
+```
+
+**Como chegar lá:**
+1. Pressione `Win + E` (abre Explorador de Arquivos)
+2. Cole este caminho na barra de endereço: `C:\Users\Acer\source\repos\App1`
+3. Pressione Enter
+
+---
+
+## 🔨 Passo 2: Executar o Build
+
+### Opção A: Build Completo com Configuração ⭐ (RECOMENDADO)
+
+```cmd
+build.cmd
+```
+
+**O que acontece:**
+1. ✅ Compila o projeto
+2. ✅ Cria `config.toml` template
+3. ✅ Publica aplicação
+4. ✅ Pergunta se quer executar
+
+**IMPORTANTE**: Antes de executar, edite a configuração:
+```cmd
+notepad config\config.toml
+```
+
+Altere a URL do servidor:
+```toml
+[server]
+url = "https://seu-servidor-producao.com.br"  ← MUDE AQUI!
+```
+
+Depois instale a configuração:
+```powershell
+# Como Administrador
+cd publish\app
+.\install-config.ps1
+```
+
+---
+
+### Opção B: Build Simples (Sem Instalação)
+
+1. **Clique com botão DIREITO** no arquivo `BUILD-SIMPLE.bat`
+2. Escolha **"Executar como Administrador"**
+3. Aguarde a compilação (1-2 minutos)
+4. Digite `S` quando perguntar se quer executar
+
+⚠️ **Atenção**: Você precisará configurar manualmente o servidor!
+
+---
+
+### Opção B: Pelo Visual Studio (Alternativa)
+
+1. **Duplo clique** em `App1.sln`
+2. Aguarde o Visual Studio abrir
+3. No topo, selecione:
+   - `Release` (ao invés de Debug)
+   - `x64` (ao invés de Any CPU)
+4. Pressione **F5** ou clique no botão verde ▶️ "App1"
+
+✅ O aplicativo será compilado e executado.
+
+---
+
+## 🎮 Passo 3: Usar o Aplicativo
+
+Após executar, você verá a interface do **Genial Agent** com:
+
+- 🆔 **Cards de Identidade**: GenialID, AgentID, UserID
+- 🔐 **Botão de Login**: "Entrar com Google"
+- 📊 **Timeline de Eventos**: Histórico de ações
+- 🔄 **Botões de Ação**: Check-in, Atualizar RustDesk, etc.
+
+---
+
+## 📦 Criar Instalador MSIX (Opcional)
+
+Se você precisa **distribuir** o aplicativo para outros computadores:
+
+### Pelo Visual Studio:
+
+1. Abra o projeto (`App1.sln`)
+2. Clique com botão DIREITO no projeto "App1" (no Solution Explorer)
+3. Escolha **"Publish"** → **"Create App Packages..."**
+4. Selecione **"Sideloading"**
+5. Escolha arquitetura **x64** ✅
+6. Clique em **"Create"**
+7. Aguarde (2-5 minutos)
+
+📍 **Resultado**: Instalador gerado em:
+```
+C:\Users\Acer\source\repos\App1\AppPackages\App1_1.0.0.0_x64_Test\
+```
+
+Dentro desta pasta você encontrará:
+- `App1_1.0.0.0_x64.msix` ← Instalador principal
+- `Add-AppDevPackage.ps1` ← Script de instalação
+- `Dependencies\` ← Bibliotecas necessárias
+
+---
+
+## 🚨 Problemas Comuns
+
+### "Arquivo não encontrado"
+👉 Certifique-se de estar na pasta correta: `C:\Users\Acer\source\repos\App1`
+
+### ".NET SDK não encontrado"
+👉 Instale: https://dotnet.microsoft.com/download/dotnet/8.0
+
+### "Erro ao compilar"
+👉 Use o Visual Studio e pressione Ctrl+Shift+B para ver os erros detalhados
+
+### "Aplicativo não abre"
+👉 Execute como Administrador ou verifique se o antivírus bloqueou
+
+---
+
+## 📞 Atalhos Úteis
+
+| Ação | Atalho |
+|------|--------|
+| Compilar no Visual Studio | `Ctrl + Shift + B` |
+| Executar no Visual Studio | `F5` |
+| Parar execução | `Shift + F5` |
+| Limpar build | `Build → Clean Solution` |
+
+---
+
+## ✅ Checklist de Verificação
+
+Antes de executar:
+
+- [ ] Estou na pasta `C:\Users\Acer\source\repos\App1`
+- [ ] Vejo os arquivos: `App1.sln`, `BUILD-SIMPLE.bat`, `App1.csproj`
+- [ ] Visual Studio 2022 está instalado (OU .NET 8 SDK)
+- [ ] Executei o script **como Administrador**
+
+---
+
+## 🎯 Resumão: Use Este Método
+
+**Para testar rápido:**
+```
+1. Abrir pasta: C:\Users\Acer\source\repos\App1
+2. Botão direito em BUILD-SIMPLE.bat
+3. "Executar como Administrador"
+4. Aguardar e digitar S
+```
+
+**Para distribuir:**
+```
+1. Abrir App1.sln no Visual Studio
+2. Botão direito no projeto → Publish → Create App Packages
+3. Sideloading → x64 → Create
+4. Compartilhar arquivo .msix gerado
+```
+
+---
+
+Pronto! 🚀 Agora é só seguir os passos acima.

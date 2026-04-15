@@ -1,0 +1,102 @@
+﻿@echo off
+REM Script simplificado para build do Genial Agent
+REM Execute como Administrador
+
+setlocal enabledelayedexpansion
+
+echo =====================================
+echo  Genial Agent - Build Simples
+echo =====================================
+echo.
+
+REM Mudar para o diretorio do script
+cd /d "%~dp0"
+
+REM Verificar se esta executando como Admin
+net session >nul 2>&1
+if %errorLevel% NEQ 0 (
+    echo AVISO: Nao esta executando como Administrador.
+    echo Algumas operacoes podem falhar.
+    echo.
+)
+
+REM Verificar se o projeto existe
+if not exist "App1.csproj" (
+    echo ERRO: Arquivo App1.csproj nao encontrado!
+    echo Este script deve ser executado na pasta raiz do projeto.
+    echo.
+    echo Diretorio atual: %CD%
+    pause
+    exit /b 1
+)
+
+REM Verificar se o .NET SDK esta instalado
+dotnet --version >nul 2>&1
+if %errorLevel% NEQ 0 (
+    echo ERRO: .NET SDK nao encontrado!
+    echo.
+    echo Baixe e instale o .NET 8 SDK em:
+    echo https://dotnet.microsoft.com/download/dotnet/8.0
+    pause
+    exit /b 1
+)
+
+echo [1/4] Verificando ambiente...
+for /f "tokens=*" %%a in ('dotnet --version') do set DOTNET_VERSION=%%a
+echo   .NET SDK: %DOTNET_VERSION%
+echo   Projeto: App1.csproj
+echo.
+
+echo [2/4] Limpando build anterior...
+dotnet clean -c Release -v:quiet
+if %errorLevel% NEQ 0 (
+    echo AVISO: Falha ao limpar. Continuando...
+)
+
+echo [3/4] Compilando projeto...
+dotnet build -c Release -p:Platform=x64
+if %errorLevel% NEQ 0 (
+    echo.
+    echo ERRO: Falha ao compilar o projeto!
+    echo Verifique os erros acima.
+    pause
+    exit /b 1
+)
+
+echo [4/4] Publicando aplicacao...
+if not exist "publish" mkdir publish
+dotnet publish -c Release -p:Platform=x64 -o "publish\app" --self-contained false
+
+if %errorLevel% NEQ 0 (
+    echo.
+    echo ERRO: Falha ao publicar!
+    pause
+    exit /b 1
+)
+
+echo.
+echo =====================================
+echo  Build concluido com sucesso!
+echo =====================================
+echo.
+echo Arquivos gerados em: %CD%\publish\app\
+echo.
+echo Executavel: publish\app\App1.exe
+echo.
+echo Para executar o aplicativo:
+echo   cd publish\app
+echo   App1.exe
+echo.
+echo Para criar instalador MSIX, use o Visual Studio:
+echo   Botao direito no projeto ^> Publish ^> Create App Packages
+echo.
+
+REM Perguntar se deseja executar
+set /p RUN="Deseja executar o aplicativo agora? (S/N): "
+if /i "%RUN%"=="S" (
+    echo.
+    echo Iniciando Genial Agent...
+    start "" "%CD%\publish\app\App1.exe"
+)
+
+pause

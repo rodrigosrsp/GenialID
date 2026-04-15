@@ -1,0 +1,22 @@
+﻿@echo off
+REM Instalador do Genial Agent (WinUI 3)
+REM Executa como admin, copia arquivos e registra serviço se necessário
+
+setlocal
+set SRCDIR=bin\Release\net8.0-windows10.0.19041.0\win-x64\publish
+set DESTDIR=%ProgramData%\GenialAgent
+
+REM Criar pasta destino
+if not exist "%DESTDIR%" mkdir "%DESTDIR%"
+
+REM Copiar arquivos do build
+xcopy /Y /E "%SRCDIR%\*" "%DESTDIR%\"
+
+REM (Opcional) Registrar serviço do Windows
+REM sc create GenialAgent binPath= "%DESTDIR%\App1.exe" start= auto
+REM sc description GenialAgent "Genial Agent Desktop Service"
+
+REM Criar atalho na área de trabalho
+set SHORTCUT="%USERPROFILE%\Desktop\Genial Agent.lnk"
+if exist %SHORTCUT% del %SHORTCUT%
+powershell -Command "$s=(New-Object -COM WScript.Shell).CreateShortcut('%SHORTCUT%');$s.TargetPath='%DESTDIR%\App1.exe';$s.Save()"

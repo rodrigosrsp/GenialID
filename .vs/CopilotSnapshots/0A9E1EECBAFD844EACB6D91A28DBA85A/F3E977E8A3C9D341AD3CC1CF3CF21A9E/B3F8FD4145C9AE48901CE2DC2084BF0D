@@ -1,0 +1,257 @@
+﻿# 🚀 Instalação Rápida - Genial Agent
+
+## 📍 Localização de Instalação
+
+O Genial Agent será instalado em:
+
+```
+C:\Program Files\GenialID\           ← Aplicativo
+C:\ProgramData\GenialID\             ← Configuração e dados
+```
+
+---
+
+## ⚡ Instalação em 3 Comandos
+
+```cmd
+# 1. Compilar (usuário normal)
+build.cmd
+
+# 2. Instalar (como Administrador)
+install.cmd
+
+# 3. Configurar URL do servidor
+notepad "C:\ProgramData\GenialID\config.toml"
+```
+
+**Pronto!** Execute: Win + S → "Genial Agent"
+
+---
+
+## 📋 Processo Completo
+
+### Passo 1: Compilar
+
+```cmd
+cd C:\Users\Acer\source\repos\App1
+build.cmd
+```
+
+Aguarde a compilação (1-2 minutos).
+
+---
+
+### Passo 2: Configurar Servidor
+
+**IMPORTANTE**: Edite ANTES de instalar!
+
+```cmd
+notepad publish\app\config.toml
+```
+
+**Altere a URL:**
+```toml
+[server]
+url = "https://api.genialcare.com.br"  ← SUA URL AQUI!
+```
+
+---
+
+### Passo 3: Instalar no Sistema
+
+**Execute como Administrador:**
+```cmd
+install.cmd
+```
+
+**O que acontece:**
+- ✅ Cria `C:\Program Files\GenialID\`
+- ✅ Copia executável e DLLs
+- ✅ Instala `config.toml` em `C:\ProgramData\GenialID\`
+- ✅ Cria atalhos no Menu Iniciar
+- ✅ Cria desinstalador
+
+---
+
+### Passo 4: Executar
+
+**Método 1: Menu Iniciar**
+```
+Win + S → "Genial Agent" → Enter
+```
+
+**Método 2: Linha de Comando**
+```cmd
+"C:\Program Files\GenialID\App1.exe"
+```
+
+---
+
+## 🗂️ Estrutura de Arquivos
+
+Após instalação:
+
+```
+C:\Program Files\GenialID\
+├── App1.exe                 ← Executável principal
+├── App1.dll
+├── Microsoft.*.dll          ← Dependências
+└── uninstall.cmd            ← Desinstalador
+
+C:\ProgramData\GenialID\
+├── config.toml              ← Configuração
+├── agent-id.txt             ← IDs gerados
+├── genial-id.txt
+├── oauth-token.txt
+└── user-id.txt
+```
+
+---
+
+## ⚙️ Editar Configuração
+
+**Após instalação:**
+```cmd
+notepad "C:\ProgramData\GenialID\config.toml"
+```
+
+**Exemplo de configuração de produção:**
+```toml
+[server]
+url = "https://api.genialcare.com.br"
+agent_secret = "genial-agent-secret"
+
+[agent]
+checkin_interval = 60
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"
+```
+
+**Reinicie o app** após editar!
+
+---
+
+## 🔄 Atualizar
+
+Para atualizar para nova versão:
+
+```cmd
+# 1. Compilar nova versão
+build.cmd
+
+# 2. Reinstalar (sobrescreve arquivos)
+install.cmd
+```
+
+**Dados e configuração** serão preservados!
+
+---
+
+## 🗑️ Desinstalar
+
+```cmd
+# Como Administrador
+"C:\Program Files\GenialID\uninstall.cmd"
+```
+
+**O desinstalador:**
+- ✅ Remove `C:\Program Files\GenialID\`
+- ✅ Remove atalhos
+- ✅ Cria backup de `C:\ProgramData\GenialID\` na Área de Trabalho
+- ⚠️ Pergunta se quer remover dados de configuração
+
+---
+
+## 🚨 Solução de Problemas
+
+### "Acesso negado"
+
+**Causa**: Não executou como Administrador
+
+**Solução:**
+1. Clique com botão DIREITO em `install.cmd`
+2. Escolha "Executar como Administrador"
+
+---
+
+### "Servidor não conecta (127.0.0.1:3000)"
+
+**Causa**: Configuração não foi editada
+
+**Solução:**
+```cmd
+notepad "C:\ProgramData\GenialID\config.toml"
+```
+
+Altere `url` para servidor real e reinicie o app.
+
+---
+
+### "App não aparece no Menu Iniciar"
+
+**Causa**: Instalação não criou atalhos
+
+**Solução manual:**
+1. Criar atalho de: `C:\Program Files\GenialID\App1.exe`
+2. Copiar para: `%AppData%\Microsoft\Windows\Start Menu\Programs`
+
+---
+
+## ✅ Checklist de Instalação
+
+- [ ] Executei `build.cmd` com sucesso
+- [ ] Editei `publish\app\config.toml` (URL do servidor)
+- [ ] Executei `install.cmd` como Administrador
+- [ ] Pasta `C:\Program Files\GenialID\` foi criada
+- [ ] Pasta `C:\ProgramData\GenialID\` foi criada
+- [ ] Atalho "Genial Agent" aparece no Menu Iniciar
+- [ ] Aplicativo abre sem erros
+- [ ] Status mostra "Conectado" (não "Falha de conexão")
+
+---
+
+## 📦 Distribuição
+
+### Para Distribuir para Outros PCs:
+
+**Opção 1: Pacote Manual**
+1. Compile: `build.cmd`
+2. Edite: `publish\app\config.toml`
+3. Compacte: `publish\app\` → `GenialAgent.zip`
+4. No PC destino: Extrair e executar `install.cmd`
+
+**Opção 2: Instalador MSIX (Recomendado)**
+1. Visual Studio → Publish → Create App Packages
+2. Distribuir arquivo `.msix` gerado
+3. Instalação automática no Windows
+
+---
+
+## 🔐 Segurança
+
+### Permissões Recomendadas:
+
+**Program Files** (executável):
+- Somente leitura para usuários
+- Modificação apenas para Admins
+
+**ProgramData** (config):
+- Leitura/escrita para SYSTEM e App
+- Protegido de usuários normais
+
+**Configurar:**
+```powershell
+# Como Admin
+icacls "C:\ProgramData\GenialID" /inheritance:r
+icacls "C:\ProgramData\GenialID" /grant SYSTEM:F
+icacls "C:\ProgramData\GenialID" /grant Administrators:F
+```
+
+---
+
+**Documentação completa:** `BUILD.md`  
+**Configuração de servidor:** `CONFIGURACAO-SERVIDOR.md`

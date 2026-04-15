@@ -1,0 +1,22 @@
+# Configuracao do Genial Agent
+
+[server]
+url = "https://187.127.0.48.nip.io"
+agent_secret = "genial-agent-secret"
+
+[agent]
+checkin_interval = 60
+
+[auth]
+# Opcao A (recomendada): backend retorna auth_url em JSON
+google_auth_url = "/auth/google/url"
+
+# Fallback opcao B (redirect direto): "/auth/google"
+# google_auth_url = "/auth/google"
+
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"
+
+# Recomendado para UX
+prompt = "select_account"

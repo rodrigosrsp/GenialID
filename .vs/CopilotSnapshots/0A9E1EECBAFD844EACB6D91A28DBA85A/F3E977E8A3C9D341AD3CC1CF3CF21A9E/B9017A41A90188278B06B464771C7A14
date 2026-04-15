@@ -1,0 +1,149 @@
+﻿# =====================================================
+# Ver Logs de Erro do Event Viewer
+# Mostra erros recentes do App1.exe
+# =====================================================
+
+Write-Host ""
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host " Genial Agent - Logs de Erro" -ForegroundColor Cyan
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+
+Write-Host "Procurando erros recentes do App1.exe..." -ForegroundColor Yellow
+Write-Host ""
+
+try {
+    # Buscar erros nas ultimas 24 horas
+    $errors = Get-WinEvent -FilterHashtable @{
+        LogName = 'Application'
+        Level = 2  # Error
+        StartTime = (Get-Date).AddHours(-24)
+    } -MaxEvents 50 -ErrorAction SilentlyContinue | 
+    Where-Object { 
+        $_.Message -like "*App1*" -or 
+        $_.ProviderName -like "*App1*" -or
+        $_.Message -like "*GenialAgent*" -or
+        $_.Message -like "*.NET Runtime*"
+    }
+    
+    if ($errors) {
+        Write-Host "Erros encontrados:" -ForegroundColor Red
+        Write-Host ""
+        
+        $errors | Select-Object -First 10 | ForEach-Object {
+            Write-Host "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor Gray
+            Write-Host "Horario: $($_.TimeCreated)" -ForegroundColor Cyan
+            Write-Host "Source:  $($_.ProviderName)" -ForegroundColor Cyan
+            Write-Host "ID:      $($_.Id)" -ForegroundColor Cyan
+            Write-Host ""
+            Write-Host "Mensagem:" -ForegroundColor Yellow
+            Write-Host $_.Message -ForegroundColor White
+            Write-Host ""
+        }
+        
+        Write-Host "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor Gray
+        Write-Host ""
+        
+        # Analisar padroes comuns
+        $messages = $errors | Select-Object -ExpandProperty Message -First 10 | Out-String
+        
+        if ($messages -match "FileNotFoundException") {
+            Write-Host "CAUSA IDENTIFICADA: DLL faltando" -ForegroundColor Red
+            Write-Host "SOLUCAO: Recompile o projeto com build.cmd" -ForegroundColor Yellow
+        }
+        
+        if ($messages -match "System.TypeInitializationException") {
+            Write-Host "CAUSA IDENTIFICADA: Erro de inicializacao de tipo" -ForegroundColor Red
+            Write-Host "SOLUCAO: Verifique config.toml ou recompile" -ForegroundColor Yellow
+        }
+        
+        if ($messages -match "AccessViolationException") {
+            Write-Host "CAUSA IDENTIFICADA: Violacao de acesso (crash)" -ForegroundColor Red
+            Write-Host "SOLUCAO: Problema de compatibilidade - Execute pelo Visual Studio (F5)" -ForegroundColor Yellow
+        }
+        
+        if ($messages -match "could not load file or assembly") {
+            Write-Host "CAUSA IDENTIFICADA: Assembly (DLL) faltando ou versao incorreta" -ForegroundColor Red
+            Write-Host "SOLUCAO: Recompile completamente:" -ForegroundColor Yellow
+            Write-Host "  1. dotnet clean" -ForegroundColor White
+            Write-Host "  2. build.cmd" -ForegroundColor White
+            Write-Host "  3. install.cmd" -ForegroundColor White
+        }
+        
+    } else {
+        Write-Host "[INFO] Nenhum erro do App1 encontrado no Event Viewer" -ForegroundColor Green
+        Write-Host ""
+        Write-Host "Isso sugere que o problema pode ser:" -ForegroundColor Yellow
+        Write-Host "  - App fechando normalmente (sem erro)" -ForegroundColor White
+        Write-Host "  - Erro nao sendo logado no Event Viewer" -ForegroundColor White
+        Write-Host "  - Problema de configuracao" -ForegroundColor White
+        Write-Host ""
+        Write-Host "SOLUCAO: Execute executar-debug.cmd para ver erros no console" -ForegroundColor Cyan
+    }
+    
+} catch {
+    Write-Host "ERRO ao acessar Event Viewer: $($_.Exception.Message)" -ForegroundColor Red
+}
+
+Write-Host ""
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+
+# Verificar se config.toml existe
+Write-Host "Verificando configuracao..." -ForegroundColor Yellow
+Write-Host ""
+
+$configPaths = @(
+    "C:\ProgramData\GenialID\config.toml",
+    "C:\ProgramData\GenialAgent\config.toml"
+)
+
+$configFound = $false
+foreach ($path in $configPaths) {
+    if (Test-Path $path) {
+        Write-Host "[OK] config.toml encontrado: $path" -ForegroundColor Green
+        Write-Host ""
+        Write-Host "Conteudo:" -ForegroundColor Cyan
+        Get-Content $path | ForEach-Object {
+            if ($_ -match '^\s*#') {
+                Write-Host $_ -ForegroundColor DarkGray
+            } elseif ($_ -match '^\[.*\]') {
+                Write-Host $_ -ForegroundColor Cyan
+            } elseif ($_ -match 'url\s*=') {
+                Write-Host $_ -ForegroundColor Yellow
+            } else {
+                Write-Host $_ -ForegroundColor White
+            }
+        }
+        $configFound = $true
+        break
+    }
+}
+
+if (-not $configFound) {
+    Write-Host "[AVISO] config.toml NAO encontrado!" -ForegroundColor Yellow
+    Write-Host ""
+    Write-Host "O app tentara usar configuracao padrao (127.0.0.1:3000)" -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "SOLUCAO: Crie config.toml:" -ForegroundColor Cyan
+    Write-Host "  powershell -ExecutionPolicy Bypass -File .\criar-config.ps1" -ForegroundColor White
+}
+
+Write-Host ""
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host " Proximos Passos" -ForegroundColor Cyan
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "1. Execute para ver erro detalhado:" -ForegroundColor Yellow
+Write-Host "   executar-debug.cmd" -ForegroundColor White
+Write-Host ""
+Write-Host "2. OU execute pelo Visual Studio:" -ForegroundColor Yellow
+Write-Host "   - Abra App1.sln" -ForegroundColor White
+Write-Host "   - Pressione F5" -ForegroundColor White
+Write-Host "   - Veja erros na janela Output" -ForegroundColor White
+Write-Host ""
+Write-Host "3. Se houver erro de DLL:" -ForegroundColor Yellow
+Write-Host "   build.cmd && install.cmd" -ForegroundColor White
+Write-Host ""
+
+pause

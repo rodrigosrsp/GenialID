@@ -1,0 +1,142 @@
+﻿@echo off
+REM =====================================================
+REM Executar App1.exe com Console Visivel
+REM Para ver erros de inicializacao
+REM =====================================================
+
+title Genial Agent - Debug Mode
+
+echo.
+echo =====================================================
+echo  Genial Agent - Modo Debug
+echo =====================================================
+echo.
+
+REM Procurar executavel
+set "EXE_PATH="
+
+if exist "C:\Program Files\GenialID\App1.exe" (
+    set "EXE_PATH=C:\Program Files\GenialID\App1.exe"
+    set "EXE_DIR=C:\Program Files\GenialID"
+) else if exist "publish\app\App1.exe" (
+    set "EXE_PATH=publish\app\App1.exe"
+    set "EXE_DIR=publish\app"
+) else (
+    echo ERRO: App1.exe nao encontrado!
+    pause
+    exit /b 1
+)
+
+echo Executavel: %EXE_PATH%
+echo Diretorio: %EXE_DIR%
+echo.
+
+REM Mudar para o diretorio do executavel
+cd /d "%EXE_DIR%"
+
+echo Verificando arquivos...
+echo.
+
+REM Verificar DLLs criticas
+set "MISSING_DLLS="
+
+if not exist "Microsoft.UI.Xaml.dll" (
+    echo [ERRO] Microsoft.UI.Xaml.dll NAO encontrado!
+    set "MISSING_DLLS=1"
+) else (
+    echo [OK] Microsoft.UI.Xaml.dll
+)
+
+if not exist "WinRT.Runtime.dll" (
+    echo [ERRO] WinRT.Runtime.dll NAO encontrado!
+    set "MISSING_DLLS=1"
+) else (
+    echo [OK] WinRT.Runtime.dll
+)
+
+if not exist "App1.dll" (
+    echo [ERRO] App1.dll NAO encontrado!
+    set "MISSING_DLLS=1"
+) else (
+    echo [OK] App1.dll
+)
+
+if defined MISSING_DLLS (
+    echo.
+    echo ERRO: DLLs faltando!
+    echo.
+    echo SOLUCAO: Recompile o projeto:
+    echo   cd C:\Users\Acer\source\repos\App1
+    echo   build.cmd
+    echo   install.cmd
+    echo.
+    pause
+    exit /b 1
+)
+
+echo.
+echo Verificando configuracao...
+echo.
+
+REM Verificar config.toml
+if exist "C:\ProgramData\GenialID\config.toml" (
+    echo [OK] config.toml encontrado
+    type "C:\ProgramData\GenialID\config.toml"
+) else if exist "C:\ProgramData\GenialAgent\config.toml" (
+    echo [OK] config.toml encontrado (GenialAgent)
+    type "C:\ProgramData\GenialAgent\config.toml"
+) else (
+    echo [AVISO] config.toml NAO encontrado!
+    echo Sera criado automaticamente com valores padrao.
+)
+
+echo.
+echo =====================================================
+echo  Executando com Console Visivel
+echo =====================================================
+echo.
+echo Se o app crashar, voce vera a mensagem de erro aqui.
+echo Aguarde...
+echo.
+echo =====================================================
+echo.
+
+REM Executar SEM start (para ver erros no console)
+"%EXE_PATH%"
+
+set EXITCODE=%errorLevel%
+
+echo.
+echo =====================================================
+echo.
+echo Processo encerrou com codigo: %EXITCODE%
+echo.
+
+if %EXITCODE% NEQ 0 (
+    echo ERRO DETECTADO!
+    echo.
+    
+    if %EXITCODE% EQU -2147450730 (
+        echo CAUSA: .NET Runtime incorreto ou nao instalado
+        echo SOLUCAO: Reinstale .NET 8 Desktop Runtime
+        echo https://dotnet.microsoft.com/download/dotnet/8.0
+    ) else if %EXITCODE% EQU -2147024774 (
+        echo CAUSA: DLL faltando
+        echo SOLUCAO: Recompile com build.cmd
+    ) else if %EXITCODE% EQU -532462766 (
+        echo CAUSA: Exception nao tratada (crash do app)
+        echo Verifique logs do Event Viewer
+    ) else (
+        echo CAUSA: Erro desconhecido
+    )
+    
+    echo.
+    echo Pressione qualquer tecla para ver logs do Windows...
+    pause >nul
+    
+    echo.
+    echo Abrindo Event Viewer...
+    eventvwr.msc
+)
+
+pause

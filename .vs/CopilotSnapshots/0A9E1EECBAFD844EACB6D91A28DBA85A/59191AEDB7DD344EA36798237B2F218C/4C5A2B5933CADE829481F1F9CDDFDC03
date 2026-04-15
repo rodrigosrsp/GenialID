@@ -1,0 +1,15 @@
+﻿# Configuração do Genial Agent
+# Este arquivo é criado automaticamente, mas pode ser editado
+
+[server]
+url = "http://127.0.0.1:3000"
+agent_secret = "genial-agent-secret"
+
+[agent]
+checkin_interval = 60
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"

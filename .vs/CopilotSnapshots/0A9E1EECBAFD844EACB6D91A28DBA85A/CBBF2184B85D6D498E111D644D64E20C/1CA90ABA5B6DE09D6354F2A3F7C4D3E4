@@ -1,0 +1,137 @@
+﻿# 🚨 SOLUÇÃO RÁPIDA - Erro "Build-Installer.ps1 não encontrado"
+
+## ❌ O Erro
+
+```
+O argumento '.\Build-Installer.ps1' para o parâmetro -File não existe.
+```
+
+## ✅ Solução Imediata (2 minutos)
+
+### Opção 1: Use o Script Automático ⭐ (RECOMENDADO)
+
+Ao invés de `BUILD-AND-INSTALL.bat`, use:
+
+```cmd
+BUILD-AUTO.bat
+```
+
+**Como fazer:**
+1. Navegue até `C:\Users\Acer\source\repos\App1`
+2. Clique com botão DIREITO em `BUILD-AUTO.bat`
+3. Escolha "Executar como Administrador"
+4. Digite `S` quando perguntar
+
+✅ **Pronto!** O aplicativo será compilado e executado.
+
+---
+
+### Opção 2: Use o Build Simples
+
+```cmd
+BUILD-SIMPLE.bat
+```
+
+Não precisa ser Administrador, só duplo clique!
+
+---
+
+### Opção 3: Abra no Visual Studio (Mais Fácil)
+
+1. Duplo clique em `App1.sln`
+2. Aguarde o Visual Studio abrir
+3. Pressione **F5**
+
+✅ O aplicativo será compilado e executado automaticamente.
+
+---
+
+## 🔍 Por Que o Erro Aconteceu?
+
+O script `BUILD-AND-INSTALL.bat` procura por `Build-Installer.ps1`, mas:
+
+- ❌ Você pode estar executando de um diretório diferente
+- ❌ O arquivo pode não ter sido criado corretamente
+- ❌ O caminho está incorreto
+
+**Solução permanente**: Use `BUILD-AUTO.bat` que detecta tudo automaticamente!
+
+---
+
+## 📍 Verifique Sua Localização
+
+Antes de executar qualquer script, confirme que está na pasta correta:
+
+```cmd
+# Abra CMD e digite:
+cd C:\Users\Acer\source\repos\App1
+dir *.bat
+```
+
+Você deve ver:
+```
+BUILD-AUTO.bat
+BUILD-SIMPLE.bat
+BUILD-AND-INSTALL.bat
+```
+
+Se não ver esses arquivos, você está no lugar errado!
+
+---
+
+## 🎯 Resumo Rápido
+
+**❌ NÃO use:**
+```cmd
+BUILD-AND-INSTALL.bat  ← Este pode dar erro
+```
+
+**✅ USE ao invés:**
+
+```cmd
+BUILD-AUTO.bat  ← Detecta tudo automaticamente
+```
+
+OU
+
+```cmd
+BUILD-SIMPLE.bat  ← Build básico sem complicações
+```
+
+OU
+
+```
+Duplo clique em App1.sln → F5 no Visual Studio
+```
+
+---
+
+## 📞 Ainda Com Problemas?
+
+Execute este comando para diagnóstico:
+
+```cmd
+cd C:\Users\Acer\source\repos\App1
+dir /b *.ps1 *.bat *.sln
+```
+
+Copie a saída e compartilhe para análise.
+
+---
+
+## ✅ Teste Rápido (30 segundos)
+
+Execute agora:
+
+```cmd
+cd C:\Users\Acer\source\repos\App1
+BUILD-AUTO.bat
+```
+
+Digite `S` quando perguntar.
+
+**Resultado esperado**: Aplicativo Genial Agent abre automaticamente! 🚀
+
+---
+
+**Documentação completa**: Leia `README-BUILD.md` para todos os métodos disponíveis.

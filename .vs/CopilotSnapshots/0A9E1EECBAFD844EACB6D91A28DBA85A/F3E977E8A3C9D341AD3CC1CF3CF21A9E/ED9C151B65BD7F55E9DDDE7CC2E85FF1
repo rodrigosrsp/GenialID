@@ -1,0 +1,219 @@
+﻿# 📦 Genial Agent - Instalador MSIX
+
+Instalador moderno (MSIX) para o Genial Agent - Agente de monitoramento e gerenciamento de dispositivos.
+
+## 🚀 Instalação Rápida
+
+### Pré-requisitos
+- Windows 10/11 (versão 1809 ou superior)
+- PowerShell 5.1 ou superior
+- Privilégios de Administrador
+
+### Passos para Instalação
+
+#### 1. Gerar o Instalador
+```powershell
+# Execute no PowerShell (como Administrador)
+.\Build-Installer.ps1
+```
+
+**Parâmetros opcionais:**
+- `-Platform`: `x64`, `x86`, ou `ARM64` (padrão: `x64`)
+- `-Configuration`: `Debug` ou `Release` (padrão: `Release`)
+- `-OutputPath`: Caminho de saída (padrão: `.\publish`)
+
+**Exemplo:**
+```powershell
+.\Build-Installer.ps1 -Platform x64 -Configuration Release
+```
+
+#### 2. Instalar o Aplicativo
+```powershell
+# Execute no PowerShell (como Administrador)
+.\Install-GenialAgent.ps1
+```
+
+**Parâmetros opcionais:**
+- `-MsixPath`: Caminho do pacote MSIX
+- `-CertPath`: Caminho do certificado
+- `-CertPassword`: Senha do certificado (padrão: `genial123`)
+
+---
+
+## 📋 Detalhes Técnicos
+
+### Estrutura do Pacote MSIX
+```
+GenialAgent-x64.msix
+├── App1.exe (executável principal)
+├── App1.dll
+├── Assets/ (ícones e imagens)
+├── Package.appxmanifest (manifesto do pacote)
+└── dependências do .NET 8
+```
+
+### Assinatura Digital
+O instalador gera automaticamente um **certificado de teste** para desenvolvimento:
+- **Subject**: CN=GenialHub
+- **Senha**: `genial123`
+- **Armazenamento**: `LocalMachine\Root` e `LocalMachine\TrustedPeople`
+
+⚠️ **IMPORTANTE**: Para distribuição em produção, você deve usar um certificado válido de uma Autoridade Certificadora (CA).
+
+---
+
+## 🔧 Comandos Úteis
+
+### Compilar para múltiplas plataformas
+```powershell
+# x64
+.\Build-Installer.ps1 -Platform x64
+
+# x86
+.\Build-Installer.ps1 -Platform x86
+
+# ARM64
+.\Build-Installer.ps1 -Platform ARM64
+```
+
+### Desinstalar
+```powershell
+.\Uninstall-GenialAgent.ps1
+```
+
+### Assinar manualmente com certificado próprio
+```powershell
+# Usando signtool.exe do Windows SDK
+signtool sign /fd SHA256 /a /f "MeuCertificado.pfx" /p "senha" "GenialAgent-x64.msix"
+```
+
+### Verificar assinatura
+```powershell
+Get-AuthenticodeSignature .\publish\GenialAgent-x64.msix
+```
+
+---
+
+## 🏢 Instalação em Ambiente Corporativo
+
+### Distribuição via GPO (Group Policy)
+1. Copie o MSIX para um compartilhamento de rede
+2. Configure GPO: `Computer Configuration > Policies > Software Settings > Software Installation`
+3. Adicione o pacote MSIX
+4. Aplique a política aos computadores de destino
+
+### Distribuição via Intune (Microsoft Endpoint Manager)
+1. Acesse o portal do Intune
+2. Vá em `Apps > All apps > Add`
+3. Selecione `Line-of-business app`
+4. Faça upload do arquivo `.msix`
+5. Configure grupos de destino
+
+### Distribuição via SCCM (System Center Configuration Manager)
+1. Importe o aplicativo MSIX
+2. Crie um tipo de deployment
+3. Configure detecção automática
+4. Distribua para coleções de dispositivos
+
+---
+
+## ⚙️ Configuração Pós-Instalação
+
+Após a instalação, o Genial Agent cria automaticamente:
+- **Diretório de configuração**: `C:\ProgramData\GenialAgent\`
+- **Arquivos de configuração**:
+  - `config.toml` - Configurações do servidor
+  - `agent-id.txt` - ID único do agente
+  - `genial-id.txt` - ID do dispositivo
+  - `oauth-token.txt` - Token de autenticação
+
+### Exemplo de config.toml
+```toml
+[server]
+url = "https://seu-servidor.com.br"
+agent_secret = "sua-chave-secreta"
+
+[agent]
+checkin_interval = 60
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"
+```
+
+---
+
+## 🛠️ Solução de Problemas
+
+### Erro: "O pacote não está assinado"
+**Solução**: Execute `Install-GenialAgent.ps1` como Administrador para instalar o certificado de teste.
+
+### Erro: "Esta versão já está instalada"
+**Solução**:
+```powershell
+# Desinstale primeiro
+.\Uninstall-GenialAgent.ps1
+
+# Depois reinstale
+.\Install-GenialAgent.ps1
+```
+
+### Erro: "Windows SDK não encontrado"
+**Solução**: Instale o Windows SDK (disponível em: https://developer.microsoft.com/en-us/windows/downloads/windows-sdk/)
+
+### Aplicativo não inicia
+**Solução**:
+1. Verifique os logs em: `%LOCALAPPDATA%\Packages\GenialAgent_*\LocalState\`
+2. Verifique se o .NET 8 Desktop Runtime está instalado
+3. Execute como Administrador se precisar de privilégios elevados
+
+---
+
+## 📦 Distribuição para Clientes
+
+Para distribuir para clientes finais:
+
+1. **Gere o instalador Release**:
+   ```powershell
+   .\Build-Installer.ps1 -Configuration Release -Platform x64
+   ```
+
+2. **Assine com certificado válido** (obrigatório para produção)
+
+3. **Distribua os arquivos**:
+   - `GenialAgent-x64.msix` - O instalador
+   - `Install-GenialAgent.ps1` - Script de instalação
+   - `README-INSTALACAO.md` - Instruções para o usuário final
+
+---
+
+## 🔐 Certificado de Produção
+
+Para produção, obtenha um certificado de code signing de uma CA reconhecida:
+
+### Opções de CA:
+- **DigiCert** - https://www.digicert.com/
+- **Sectigo** - https://sectigo.com/
+- **GlobalSign** - https://www.globalsign.com/
+
+### Assinar com certificado de produção:
+```powershell
+signtool sign /fd SHA256 /sha1 "THUMBPRINT_DO_CERT" /t http://timestamp.digicert.com "GenialAgent-x64.msix"
+```
+
+---
+
+## 📞 Suporte
+
+Para problemas ou dúvidas:
+- **Email**: suporte@genialhub.com.br
+- **Documentação**: https://docs.genialhub.com.br
+- **Issues**: GitHub Issues
+
+---
+
+## 📄 Licença
+
+© 2024 GenialHub. Todos os direitos reservados.

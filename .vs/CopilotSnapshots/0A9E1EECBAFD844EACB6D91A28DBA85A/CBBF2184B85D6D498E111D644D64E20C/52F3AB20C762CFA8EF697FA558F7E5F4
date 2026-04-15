@@ -1,0 +1,302 @@
+﻿@echo off
+REM =====================================================
+REM Genial Agent - Instalador
+REM Instala em C:\Program Files\GenialID
+REM REQUER ADMINISTRADOR
+REM =====================================================
+
+setlocal enabledelayedexpansion
+
+title Genial Agent - Instalador
+
+REM Verificar se esta executando como Administrador
+net session >nul 2>&1
+if %errorLevel% NEQ 0 (
+    echo.
+    echo =====================================================
+    echo  ERRO: Administrador Necessario
+    echo =====================================================
+    echo.
+    echo Este instalador precisa ser executado como Administrador
+    echo para instalar em C:\Program Files\GenialID
+    echo.
+    echo Clique com botao direito em install.cmd e escolha
+    echo "Executar como Administrador"
+    echo.
+    pause
+    exit /b 1
+)
+
+cls
+echo.
+echo =====================================================
+echo  Genial Agent - Instalador v1.0
+echo =====================================================
+echo.
+echo Este instalador vai:
+echo   1. Criar C:\Program Files\GenialID\
+echo   2. Copiar executavel e dependencias
+echo   3. Criar C:\ProgramData\GenialID\
+echo   4. Instalar configuracao
+echo   5. Criar atalhos no Menu Iniciar
+echo.
+echo Pressione qualquer tecla para continuar...
+pause >nul
+
+REM =====================================================
+REM Etapa 1: Verificar Arquivos de Origem
+REM =====================================================
+
+echo.
+echo [1/6] Verificando arquivos de origem...
+echo.
+
+cd /d "%~dp0"
+
+if not exist "publish\app\App1.exe" (
+    echo ERRO: Arquivos compilados nao encontrados!
+    echo.
+    echo Execute build.cmd primeiro para compilar o projeto.
+    echo.
+    pause
+    exit /b 1
+)
+
+echo   [OK] Arquivos encontrados em: %CD%\publish\app\
+echo.
+
+REM =====================================================
+REM Etapa 2: Criar Diretorios
+REM =====================================================
+
+echo [2/6] Criando diretorios...
+echo.
+
+set "INSTALL_DIR=C:\Program Files\GenialID"
+set "DATA_DIR=C:\ProgramData\GenialID"
+
+REM Criar diretorio de instalacao
+if not exist "%INSTALL_DIR%" (
+    mkdir "%INSTALL_DIR%"
+    echo   [OK] Criado: %INSTALL_DIR%
+) else (
+    echo   [INFO] Diretorio ja existe: %INSTALL_DIR%
+)
+
+REM Criar diretorio de dados
+if not exist "%DATA_DIR%" (
+    mkdir "%DATA_DIR%"
+    echo   [OK] Criado: %DATA_DIR%
+) else (
+    echo   [INFO] Diretorio ja existe: %DATA_DIR%
+)
+
+echo.
+
+REM =====================================================
+REM Etapa 3: Copiar Arquivos
+REM =====================================================
+
+echo [3/6] Copiando arquivos...
+echo.
+
+echo   Copiando executavel e dependencias...
+xcopy /Y /Q "publish\app\*.*" "%INSTALL_DIR%\" >nul
+if %errorLevel% NEQ 0 (
+    echo   [ERRO] Falha ao copiar arquivos!
+    pause
+    exit /b 1
+)
+
+echo   [OK] Arquivos copiados para: %INSTALL_DIR%
+echo.
+
+REM =====================================================
+REM Etapa 4: Instalar Configuracao
+REM =====================================================
+
+echo [4/6] Instalando configuracao...
+echo.
+
+set "CONFIG_SRC=publish\app\config.toml"
+set "CONFIG_DEST=%DATA_DIR%\config.toml"
+
+if not exist "%CONFIG_SRC%" (
+    echo   [AVISO] config.toml nao encontrado em publish\app\
+    echo   Criando configuracao padrao...
+    
+    (
+    echo # Configuracao do Genial Agent
+    echo # Instalado em: %DATE% %TIME%
+    echo.
+    echo [server]
+    echo url = "http://127.0.0.1:3000"
+    echo agent_secret = "genial-agent-secret"
+    echo.
+    echo [agent]
+    echo checkin_interval = 60
+    echo.
+    echo [auth]
+    echo google_auth_url = "/auth/google"
+    echo local_oauth_prefix = "http://localhost:8765/"
+    echo desktop_callback_url = "http://localhost:8765/callback"
+    echo tenant_id = "default"
+    ) > "%CONFIG_DEST%"
+    
+    echo   [OK] Configuracao padrao criada
+    echo.
+    echo   IMPORTANTE: Edite a configuracao:
+    echo   notepad "%CONFIG_DEST%"
+    echo   Configure a URL do servidor antes de executar!
+    
+) else (
+    REM Fazer backup se ja existir
+    if exist "%CONFIG_DEST%" (
+        set BACKUP_NAME=config.toml.backup-%DATE:/=-%-%TIME::=-%
+        set BACKUP_NAME=!BACKUP_NAME: =!
+        copy /Y "%CONFIG_DEST%" "%DATA_DIR%\!BACKUP_NAME!" >nul
+        echo   [OK] Backup criado: !BACKUP_NAME!
+    )
+    
+    REM Copiar nova configuracao
+    copy /Y "%CONFIG_SRC%" "%CONFIG_DEST%" >nul
+    echo   [OK] Configuracao instalada: %CONFIG_DEST%
+)
+
+echo.
+
+REM =====================================================
+REM Etapa 5: Criar Atalhos
+REM =====================================================
+
+echo [5/6] Criando atalhos...
+echo.
+
+REM Atalho no Menu Iniciar
+set "SHORTCUT_DIR=%ProgramData%\Microsoft\Windows\Start Menu\Programs\GenialID"
+if not exist "%SHORTCUT_DIR%" mkdir "%SHORTCUT_DIR%"
+
+powershell -Command "$shell = New-Object -ComObject WScript.Shell; $shortcut = $shell.CreateShortcut('%SHORTCUT_DIR%\Genial Agent.lnk'); $shortcut.TargetPath = '%INSTALL_DIR%\App1.exe'; $shortcut.WorkingDirectory = '%INSTALL_DIR%'; $shortcut.Description = 'Genial Agent - Monitoramento de Dispositivos'; $shortcut.Save()" 2>nul
+
+if %errorLevel% EQU 0 (
+    echo   [OK] Atalho criado no Menu Iniciar
+) else (
+    echo   [AVISO] Nao foi possivel criar atalho no Menu Iniciar
+)
+
+REM Atalho na Area de Trabalho (opcional)
+set /p CREATE_DESKTOP="   Criar atalho na Area de Trabalho? (S/N): "
+if /i "%CREATE_DESKTOP%"=="S" (
+    powershell -Command "$shell = New-Object -ComObject WScript.Shell; $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory'); $shortcut = $shell.CreateShortcut($desktop + '\Genial Agent.lnk'); $shortcut.TargetPath = '%INSTALL_DIR%\App1.exe'; $shortcut.WorkingDirectory = '%INSTALL_DIR%'; $shortcut.Description = 'Genial Agent'; $shortcut.Save()" 2>nul
+    
+    if %errorLevel% EQU 0 (
+        echo   [OK] Atalho criado na Area de Trabalho
+    )
+)
+
+echo.
+
+REM =====================================================
+REM Etapa 6: Criar Desinstalador
+REM =====================================================
+
+echo [6/6] Criando desinstalador...
+echo.
+
+(
+echo @echo off
+echo REM Desinstalador do Genial Agent
+echo REM Criado automaticamente
+echo.
+echo net session ^>nul 2^>^&1
+echo if %%errorLevel%% NEQ 0 ^(
+echo     echo ERRO: Execute como Administrador
+echo     pause
+echo     exit /b 1
+echo ^)
+echo.
+echo echo Desinstalando Genial Agent...
+echo.
+echo taskkill /F /IM App1.exe 2^>nul
+echo.
+echo echo Removendo arquivos...
+echo rd /S /Q "%INSTALL_DIR%" 2^>nul
+echo.
+echo set /p REMOVE_DATA="Remover dados e configuracao? (S/N): "
+echo if /i "%%REMOVE_DATA%%"=="S" ^(
+echo     echo Criando backup...
+echo     xcopy /E /I /Q "%DATA_DIR%" "%%USERPROFILE%%\Desktop\GenialAgent-Backup-%%DATE:/=-%%"
+echo     echo Removendo dados...
+echo     rd /S /Q "%DATA_DIR%"
+echo ^)
+echo.
+echo echo Removendo atalhos...
+echo del /Q "%SHORTCUT_DIR%\Genial Agent.lnk" 2^>nul
+echo del /Q "%%ProgramData%%\Microsoft\Windows\Start Menu\Programs\GenialID\*.*" 2^>nul
+echo rd /Q "%SHORTCUT_DIR%" 2^>nul
+echo.
+echo echo.
+echo echo Genial Agent desinstalado com sucesso!
+echo echo.
+echo pause
+) > "%INSTALL_DIR%\uninstall.cmd"
+
+echo   [OK] Desinstalador criado: %INSTALL_DIR%\uninstall.cmd
+echo.
+
+REM =====================================================
+REM Resumo Final
+REM =====================================================
+
+echo.
+echo =====================================================
+echo  Instalacao Concluida com Sucesso!
+echo =====================================================
+echo.
+echo Arquivos instalados:
+echo   Executavel: %INSTALL_DIR%\App1.exe
+echo   Configuracao: %DATA_DIR%\config.toml
+echo.
+echo Atalhos criados:
+echo   Menu Iniciar: Programas ^> GenialID ^> Genial Agent
+echo.
+echo Para desinstalar:
+echo   Execute: %INSTALL_DIR%\uninstall.cmd
+echo.
+echo =====================================================
+echo  PROXIMOS PASSOS:
+echo =====================================================
+echo.
+echo 1. Editar configuracao (IMPORTANTE):
+echo    notepad "%DATA_DIR%\config.toml"
+echo.
+echo    Configure a URL do servidor de producao!
+echo    Exemplo: url = "https://api.genialcare.com.br"
+echo.
+echo 2. Executar o aplicativo:
+echo    - Menu Iniciar ^> GenialID ^> Genial Agent
+echo    OU
+echo    - "%INSTALL_DIR%\App1.exe"
+echo.
+
+REM Perguntar se quer abrir o config
+set /p EDIT_CONFIG="Deseja editar a configuracao agora? (S/N): "
+if /i "%EDIT_CONFIG%"=="S" (
+    notepad "%DATA_DIR%\config.toml"
+)
+
+echo.
+
+REM Perguntar se quer executar
+set /p RUN_NOW="Deseja executar o Genial Agent agora? (S/N): "
+if /i "%RUN_NOW%"=="S" (
+    echo.
+    echo Iniciando Genial Agent...
+    start "" "%INSTALL_DIR%\App1.exe"
+    timeout /t 2 >nul
+)
+
+echo.
+echo Instalacao finalizada!
+echo.
+pause

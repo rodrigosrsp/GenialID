@@ -1,0 +1,65 @@
+﻿@echo off
+REM =====================================================
+REM Reiniciar Genial Agent
+REM Nao precisa de permissoes especiais
+REM =====================================================
+
+title Genial Agent - Reiniciar
+
+echo.
+echo =====================================================
+echo  Genial Agent - Reiniciar
+echo =====================================================
+echo.
+
+REM Encerrar processos
+echo Encerrando processos App1...
+taskkill /F /IM App1.exe 2>nul
+
+if %errorLevel% EQU 0 (
+    echo [OK] Processos encerrados
+) else (
+    echo [INFO] Nenhum processo rodando
+)
+
+echo.
+echo Aguardando 2 segundos...
+timeout /t 2 >nul
+
+echo.
+echo Iniciando Genial Agent...
+
+REM Procurar executavel
+if exist "C:\Program Files\GenialID\App1.exe" (
+    start "" "C:\Program Files\GenialID\App1.exe"
+    echo [OK] Executado de: C:\Program Files\GenialID\
+) else if exist "publish\app\App1.exe" (
+    start "" "publish\app\App1.exe"
+    echo [OK] Executado de: publish\app\
+) else if exist "bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\App1.exe" (
+    start "" "bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\App1.exe"
+    echo [OK] Executado de: bin\x64\Release\
+) else (
+    echo [ERRO] App1.exe nao encontrado!
+    echo.
+    echo Execute build.cmd para compilar o projeto.
+    pause
+    exit /b 1
+)
+
+echo.
+echo Aguardando janela abrir...
+timeout /t 3 >nul
+
+echo.
+echo =====================================================
+echo  App Iniciado!
+echo =====================================================
+echo.
+echo Se a janela nao aparecer:
+echo   1. Pressione Alt+Tab para procurar
+echo   2. Verifique a barra de tarefas
+echo   3. Verifique icones ocultos (^ na bandeja)
+echo.
+
+pause

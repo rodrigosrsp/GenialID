@@ -1,0 +1,18 @@
+﻿# Configuração do Genial Agent - PRODUÇÃO
+
+[server]
+# URL do servidor de produção
+url = "https://seu-servidor-producao.com.br"
+# OU se for staging/desenvolvimento:
+# url = "http://seu-servidor-dev.com.br:3000"
+
+agent_secret = "genial-agent-secret"
+
+[agent]
+checkin_interval = 60
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"

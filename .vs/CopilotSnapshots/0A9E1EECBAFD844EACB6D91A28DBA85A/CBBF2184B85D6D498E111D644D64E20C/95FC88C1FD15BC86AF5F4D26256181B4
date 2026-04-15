@@ -1,0 +1,209 @@
+﻿# 🔐 Como Habilitar Scripts PowerShell
+
+## ❌ Erro
+
+```
+O arquivo não pode ser carregado porque a execução de scripts foi desabilitada neste sistema.
+```
+
+## ✅ Solução
+
+### Opção 1: Habilitar Permanentemente (Recomendado)
+
+**Execute UMA VEZ como Administrador:**
+
+```powershell
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
+
+**Confirme** com `S` (Sim)
+
+**Agora todos os scripts `.ps1` vão funcionar!**
+
+---
+
+### Opção 2: Habilitar Temporariamente (Por Sessão)
+
+**Execute no PowerShell:**
+
+```powershell
+Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
+```
+
+**Scripts vão funcionar** apenas nesta janela do PowerShell. Ao fechar, volta ao bloqueio.
+
+---
+
+### Opção 3: Executar Script Específico (Sem Mudar Política)
+
+**Para cada script, execute:**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\nome-do-script.ps1
+```
+
+**Exemplo:**
+```powershell
+powershell -ExecutionPolicy Bypass -File .\reiniciar-app.ps1
+powershell -ExecutionPolicy Bypass -File .\diagnostico.ps1
+```
+
+---
+
+## 🎯 Qual Escolher?
+
+| Método | Quando Usar | Segurança |
+|--------|-------------|-----------|
+| **RemoteSigned** (Opção 1) | Uso diário com scripts próprios | ⭐⭐⭐ Boa |
+| **Bypass (Sessão)** (Opção 2) | Teste único | ⭐⭐⭐⭐ Muito boa |
+| **Bypass (Script)** (Opção 3) | Script específico não confiável | ⭐⭐⭐⭐⭐ Máxima |
+
+---
+
+## 📊 Níveis de Política
+
+| Política | Descrição |
+|----------|-----------|
+| **Restricted** | Padrão. Bloqueia todos os scripts |
+| **RemoteSigned** | Scripts locais OK, scripts baixados precisam assinatura |
+| **AllSigned** | Todos os scripts precisam assinatura digital |
+| **Unrestricted** | Todos os scripts, mas avisa sobre scripts baixados |
+| **Bypass** | Sem restrições, sem avisos |
+
+---
+
+## ✅ Verificar Política Atual
+
+```powershell
+Get-ExecutionPolicy -List
+```
+
+**Saída:**
+```
+        Scope ExecutionPolicy
+        ----- ---------------
+MachinePolicy       Undefined
+   UserPolicy       Undefined
+      Process       Undefined
+  CurrentUser       Undefined
+ LocalMachine    RemoteSigned
+```
+
+---
+
+## 🔧 Alterando Política
+
+### Para Usuário Atual (Recomendado)
+
+```powershell
+# Habilitar
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+
+# Desabilitar (voltar ao padrão)
+Set-ExecutionPolicy -ExecutionPolicy Undefined -Scope CurrentUser
+```
+
+### Para Todo o Sistema (Requer Admin)
+
+```powershell
+# Como Administrador
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope LocalMachine
+```
+
+---
+
+## 🚨 Se Não Puder Mudar Política (PC Corporativo)
+
+**Use scripts `.bat` ao invés de `.ps1`!**
+
+Scripts já criados em `.bat`:
+- ✅ `reiniciar-app.bat` - Reiniciar aplicativo
+- ✅ `build.cmd` - Compilar projeto
+- ✅ `install.cmd` - Instalar no sistema
+- ✅ `uninstall.cmd` - Desinstalar
+- ✅ `executar-com-logs.cmd` - Executar com logs
+
+**Scripts `.bat` não precisam de permissão especial!**
+
+---
+
+## ✅ Solução Rápida para Este Projeto
+
+**Execute UMA VEZ:**
+
+```powershell
+# Abra PowerShell como Administrador (Win + X → Windows PowerShell (Admin))
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
+
+**Agora todos os scripts funcionarão:**
+- `.\diagnostico.ps1`
+- `.\reiniciar-app.ps1`
+- `.\criar-config.ps1`
+- `.\install-config.ps1`
+
+---
+
+## 🔐 Segurança
+
+**RemoteSigned é seguro?**
+
+✅ **SIM!** É o padrão recomendado pela Microsoft.
+
+**Permite:**
+- Scripts que você criou localmente
+- Scripts assinados digitalmente
+
+**Bloqueia:**
+- Scripts baixados da internet sem assinatura
+
+**É mais seguro que Windows executando qualquer `.exe` baixado!**
+
+---
+
+## 📝 Passo a Passo Visual
+
+### 1. Abrir PowerShell como Admin
+
+```
+Win + X → Windows PowerShell (Admin)
+```
+
+### 2. Executar Comando
+
+```powershell
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
+
+### 3. Confirmar
+
+```
+Alteração de Política de Execução
+Deseja alterar a política de execução?
+[S] Sim  [N] Não  [S] Suspender  [?] Ajuda (padrão é "N"): S
+```
+
+Digite `S` e Enter
+
+### 4. Verificar
+
+```powershell
+Get-ExecutionPolicy
+```
+
+**Deve mostrar:** `RemoteSigned`
+
+### 5. Fechar e Testar
+
+Feche o PowerShell Admin e abra um normal. Teste:
+
+```powershell
+.\reiniciar-app.ps1
+```
+
+**Deve funcionar sem erros!** ✅
+
+---
+
+**Documentação oficial:**
+https://learn.microsoft.com/pt-br/powershell/module/microsoft.powershell.security/set-executionpolicy

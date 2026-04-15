@@ -1,0 +1,291 @@
+﻿# =====================================================
+# Diagnostico - Genial Agent
+# Identifica porque o App1.exe nao abre
+# =====================================================
+
+$ErrorActionPreference = "Continue"
+
+Write-Host ""
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host " Genial Agent - Diagnostico" -ForegroundColor Cyan
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+
+# Procurar App1.exe
+Write-Host "[1/8] Procurando App1.exe..." -ForegroundColor Yellow
+
+$possiblePaths = @(
+    "C:\Program Files\GenialID\App1.exe",
+    ".\publish\app\App1.exe",
+    ".\bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\App1.exe",
+    ".\bin\x64\Debug\net8.0-windows10.0.19041.0\win-x64\App1.exe"
+)
+
+$exePath = $null
+foreach ($path in $possiblePaths) {
+    if (Test-Path $path) {
+        $exePath = (Resolve-Path $path).Path
+        Write-Host "  [OK] Encontrado: $exePath" -ForegroundColor Green
+        break
+    }
+}
+
+if (-not $exePath) {
+    Write-Host "  [ERRO] App1.exe nao encontrado!" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Execute build.cmd para compilar o projeto." -ForegroundColor Yellow
+    pause
+    exit 1
+}
+
+Write-Host ""
+
+# Verificar .NET Runtime
+Write-Host "[2/8] Verificando .NET Runtime..." -ForegroundColor Yellow
+
+$dotnetInstalled = $false
+try {
+    $dotnetVersion = & dotnet --list-runtimes 2>$null | Select-String "Microsoft.WindowsDesktop.App" | Select-String "8.0"
+    
+    if ($dotnetVersion) {
+        Write-Host "  [OK] .NET 8 Desktop Runtime instalado" -ForegroundColor Green
+        $dotnetVersion | ForEach-Object { Write-Host "       $_" -ForegroundColor Gray }
+        $dotnetInstalled = $true
+    } else {
+        Write-Host "  [ERRO] .NET 8 Desktop Runtime NAO instalado!" -ForegroundColor Red
+        Write-Host ""
+        Write-Host "  SOLUCAO: Instale o .NET 8 Desktop Runtime" -ForegroundColor Yellow
+        Write-Host "  Download: https://dotnet.microsoft.com/download/dotnet/8.0" -ForegroundColor Cyan
+        Write-Host "  Procure por: '.NET Desktop Runtime 8.0.x - Windows x64'" -ForegroundColor White
+    }
+} catch {
+    Write-Host "  [AVISO] Nao foi possivel verificar .NET Runtime" -ForegroundColor Yellow
+}
+
+Write-Host ""
+
+# Verificar se processo ja esta rodando
+Write-Host "[3/8] Verificando processos..." -ForegroundColor Yellow
+
+$runningProcess = Get-Process -Name "App1" -ErrorAction SilentlyContinue
+if ($runningProcess) {
+    Write-Host "  [AVISO] App1.exe JA ESTA RODANDO!" -ForegroundColor Yellow
+    Write-Host "  PID: $($runningProcess.Id)" -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "  O aplicativo pode estar aberto em segundo plano." -ForegroundColor Cyan
+    Write-Host "  Verifique a barra de tarefas ou bandeja do sistema." -ForegroundColor Cyan
+    Write-Host ""
+    
+    $kill = Read-Host "  Deseja encerrar o processo? (S/N)"
+    if ($kill -eq "S" -or $kill -eq "s") {
+        Stop-Process -Id $runningProcess.Id -Force
+        Write-Host "  [OK] Processo encerrado" -ForegroundColor Green
+        Start-Sleep -Seconds 2
+    }
+}
+
+Write-Host ""
+
+# Verificar DLLs necessarias
+Write-Host "[4/8] Verificando dependencias..." -ForegroundColor Yellow
+
+$exeDir = Split-Path $exePath
+$requiredDlls = @(
+    "Microsoft.UI.Xaml.dll",
+    "Microsoft.Windows.SDK.NET.dll",
+    "WinRT.Runtime.dll"
+)
+
+$missingDlls = @()
+foreach ($dll in $requiredDlls) {
+    $dllPath = Join-Path $exeDir $dll
+    if (Test-Path $dllPath) {
+        Write-Host "  [OK] $dll" -ForegroundColor Green
+    } else {
+        Write-Host "  [ERRO] $dll NAO encontrado!" -ForegroundColor Red
+        $missingDlls += $dll
+    }
+}
+
+if ($missingDlls.Count -gt 0) {
+    Write-Host ""
+    Write-Host "  SOLUCAO: Recompile o projeto com:" -ForegroundColor Yellow
+    Write-Host "  dotnet publish -c Release -p:Platform=x64 -o publish\app" -ForegroundColor White
+}
+
+Write-Host ""
+
+# Verificar config.toml
+Write-Host "[5/8] Verificando configuracao..." -ForegroundColor Yellow
+
+$configPaths = @(
+    "C:\ProgramData\GenialID\config.toml",
+    "C:\ProgramData\GenialAgent\config.toml"
+)
+
+$configFound = $false
+foreach ($configPath in $configPaths) {
+    if (Test-Path $configPath) {
+        Write-Host "  [OK] config.toml encontrado: $configPath" -ForegroundColor Green
+        
+        $config = Get-Content $configPath -Raw
+        if ($config -match 'url\s*=\s*"([^"]+)"') {
+            $serverUrl = $matches[1]
+            Write-Host "  Servidor configurado: $serverUrl" -ForegroundColor Cyan
+            
+            if ($serverUrl -match "127\.0\.0\.1" -or $serverUrl -match "localhost") {
+                Write-Host "  [AVISO] Servidor ainda aponta para localhost!" -ForegroundColor Yellow
+            }
+        }
+        
+        $configFound = $true
+        break
+    }
+}
+
+if (-not $configFound) {
+    Write-Host "  [AVISO] config.toml nao encontrado" -ForegroundColor Yellow
+    Write-Host "  O aplicativo usara configuracao padrao (127.0.0.1:3000)" -ForegroundColor Gray
+}
+
+Write-Host ""
+
+# Verificar logs do Event Viewer
+Write-Host "[6/8] Verificando logs de erro do Windows..." -ForegroundColor Yellow
+
+try {
+    $recentErrors = Get-WinEvent -LogName Application -MaxEvents 10 -ErrorAction SilentlyContinue | 
+                    Where-Object { $_.LevelDisplayName -eq "Error" -and $_.TimeCreated -gt (Get-Date).AddHours(-1) } |
+                    Where-Object { $_.Message -like "*App1*" -or $_.Message -like "*GenialAgent*" }
+    
+    if ($recentErrors) {
+        Write-Host "  [AVISO] Erros recentes encontrados:" -ForegroundColor Yellow
+        $recentErrors | Select-Object -First 3 | ForEach-Object {
+            Write-Host "  - $($_.TimeCreated): $($_.Message.Substring(0, [Math]::Min(100, $_.Message.Length)))..." -ForegroundColor Gray
+        }
+    } else {
+        Write-Host "  [OK] Nenhum erro recente no Event Viewer" -ForegroundColor Green
+    }
+} catch {
+    Write-Host "  [INFO] Nao foi possivel verificar Event Viewer" -ForegroundColor Gray
+}
+
+Write-Host ""
+
+# Verificar antivirus
+Write-Host "[7/8] Verificando bloqueios de seguranca..." -ForegroundColor Yellow
+
+$defender = Get-MpComputerStatus -ErrorAction SilentlyContinue
+if ($defender -and $defender.RealTimeProtectionEnabled) {
+    Write-Host "  [INFO] Windows Defender ativo" -ForegroundColor Cyan
+    Write-Host "  Se o app nao abrir, pode estar sendo bloqueado." -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "  SOLUCAO: Adicionar excecao:" -ForegroundColor Yellow
+    Write-Host "  1. Windows Security > Virus & threat protection" -ForegroundColor White
+    Write-Host "  2. Manage settings > Add or remove exclusions" -ForegroundColor White
+    Write-Host "  3. Adicionar: $exePath" -ForegroundColor White
+}
+
+Write-Host ""
+
+# Tentar executar com captura de erro
+Write-Host "[8/8] Tentando executar App1.exe..." -ForegroundColor Yellow
+Write-Host ""
+
+Write-Host "  Iniciando processo..." -ForegroundColor Cyan
+
+try {
+    $process = Start-Process -FilePath $exePath -PassThru -NoNewWindow -ErrorAction Stop
+    
+    Start-Sleep -Seconds 3
+    
+    if ($process.HasExited) {
+        Write-Host "  [ERRO] Processo encerrou imediatamente!" -ForegroundColor Red
+        Write-Host "  Exit Code: $($process.ExitCode)" -ForegroundColor Gray
+        Write-Host ""
+        
+        if ($process.ExitCode -eq -2147450730) {
+            Write-Host "  CAUSA: .NET Runtime nao instalado ou incorreto" -ForegroundColor Yellow
+        } elseif ($process.ExitCode -ne 0) {
+            Write-Host "  CAUSA: Erro de execucao (codigo: $($process.ExitCode))" -ForegroundColor Yellow
+        }
+        
+    } else {
+        Write-Host "  [OK] Processo iniciado com sucesso!" -ForegroundColor Green
+        Write-Host "  PID: $($process.Id)" -ForegroundColor Gray
+        Write-Host ""
+        Write-Host "  Aguarde alguns segundos para a janela aparecer..." -ForegroundColor Cyan
+        
+        Start-Sleep -Seconds 5
+        
+        $stillRunning = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+        if ($stillRunning) {
+            Write-Host "  [OK] Aplicativo esta rodando!" -ForegroundColor Green
+            Write-Host ""
+            Write-Host "  Se a janela nao apareceu, verifique:" -ForegroundColor Yellow
+            Write-Host "  - Barra de tarefas" -ForegroundColor White
+            Write-Host "  - Bandeja do sistema (icone oculto)" -ForegroundColor White
+            Write-Host "  - Gerenciador de Tarefas > Detalhes > App1.exe" -ForegroundColor White
+        } else {
+            Write-Host "  [ERRO] Processo encerrou apos alguns segundos" -ForegroundColor Red
+        }
+    }
+    
+} catch {
+    Write-Host "  [ERRO] Falha ao iniciar processo!" -ForegroundColor Red
+    Write-Host "  Mensagem: $($_.Exception.Message)" -ForegroundColor Gray
+    Write-Host ""
+    
+    if ($_.Exception.Message -like "*0x8007007b*") {
+        Write-Host "  CAUSA: Arquivo executavel invalido ou corrompido" -ForegroundColor Yellow
+        Write-Host "  SOLUCAO: Recompile o projeto com build.cmd" -ForegroundColor White
+    }
+}
+
+Write-Host ""
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host " Diagnostico Concluido" -ForegroundColor Cyan
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+
+# Resumo de problemas encontrados
+$problems = @()
+
+if (-not $dotnetInstalled) { $problems += ".NET 8 Desktop Runtime nao instalado" }
+if ($missingDlls.Count -gt 0) { $problems += "DLLs faltando: $($missingDlls -join ', ')" }
+if (-not $configFound) { $problems += "config.toml nao encontrado" }
+
+if ($problems.Count -gt 0) {
+    Write-Host "PROBLEMAS ENCONTRADOS:" -ForegroundColor Red
+    $problems | ForEach-Object { Write-Host "  - $_" -ForegroundColor Yellow }
+    Write-Host ""
+} else {
+    Write-Host "Nenhum problema obvio detectado." -ForegroundColor Green
+    Write-Host ""
+}
+
+Write-Host "PROXIMOS PASSOS:" -ForegroundColor Cyan
+Write-Host ""
+
+if (-not $dotnetInstalled) {
+    Write-Host "1. Instale .NET 8 Desktop Runtime:" -ForegroundColor Yellow
+    Write-Host "   https://dotnet.microsoft.com/download/dotnet/8.0" -ForegroundColor White
+    Write-Host ""
+}
+
+if ($missingDlls.Count -gt 0) {
+    Write-Host "2. Recompile o projeto:" -ForegroundColor Yellow
+    Write-Host "   build.cmd" -ForegroundColor White
+    Write-Host ""
+}
+
+Write-Host "3. Tente executar pelo Visual Studio (F5)" -ForegroundColor Yellow
+Write-Host "   Isso mostrara erros detalhados no Output." -ForegroundColor White
+Write-Host ""
+
+Write-Host "4. Se ainda nao funcionar, execute:" -ForegroundColor Yellow
+Write-Host "   executar-com-logs.cmd" -ForegroundColor White
+Write-Host "   (Sera criado um arquivo de log com detalhes)" -ForegroundColor White
+Write-Host ""
+
+pause

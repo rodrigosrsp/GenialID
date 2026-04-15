@@ -1,0 +1,325 @@
+﻿@echo off
+REM =====================================================
+REM Genial Agent - Build e Instalacao Completa
+REM =====================================================
+REM Este script:
+REM 1. Compila o projeto
+REM 2. Cria o config.toml
+REM 3. Gera o instalador (opcional)
+REM =====================================================
+
+setlocal enabledelayedexpansion
+
+title Genial Agent - Build Completo
+
+cls
+echo.
+echo =====================================================
+echo  Genial Agent - Build e Instalacao
+echo =====================================================
+echo.
+
+REM Mudar para o diretorio do script
+cd /d "%~dp0"
+
+REM =====================================================
+REM Etapa 1: Verificar Prerequisitos
+REM =====================================================
+
+echo [1/5] Verificando prerequisitos...
+echo.
+
+REM Verificar se o projeto existe
+if not exist "App1.csproj" (
+    echo ERRO: App1.csproj nao encontrado!
+    echo Execute este script na pasta raiz do projeto.
+    echo.
+    pause
+    exit /b 1
+)
+
+REM Verificar .NET SDK
+dotnet --version >nul 2>&1
+if %errorLevel% NEQ 0 (
+    echo ERRO: .NET SDK nao encontrado!
+    echo.
+    echo Instale o .NET 8 SDK em:
+    echo https://dotnet.microsoft.com/download/dotnet/8.0
+    echo.
+    pause
+    exit /b 1
+)
+
+for /f "tokens=*" %%a in ('dotnet --version') do set DOTNET_VERSION=%%a
+echo   [OK] .NET SDK: %DOTNET_VERSION%
+echo   [OK] Projeto: App1.csproj
+echo.
+
+REM =====================================================
+REM Etapa 2: Criar config.toml Template
+REM =====================================================
+
+echo [2/5] Criando arquivo de configuracao...
+echo.
+
+REM Criar diretorio de configuracao se nao existir
+if not exist "config" mkdir config
+
+REM Criar config.toml template
+(
+echo # Configuracao do Genial Agent
+echo # Edite este arquivo antes de distribuir
+echo.
+echo [server]
+echo # URL do servidor backend
+echo url = "http://127.0.0.1:3000"
+echo # OU use o servidor de producao:
+echo # url = "https://seu-servidor.com.br"
+echo.
+echo agent_secret = "genial-agent-secret"
+echo.
+echo [agent]
+echo # Intervalo de check-in em segundos
+echo checkin_interval = 60
+echo.
+echo [auth]
+echo google_auth_url = "/auth/google"
+echo local_oauth_prefix = "http://localhost:8765/"
+echo desktop_callback_url = "http://localhost:8765/callback"
+echo tenant_id = "default"
+) > "config\config.toml"
+
+echo   [OK] config\config.toml criado
+echo.
+echo   IMPORTANTE: Edite config\config.toml e configure a URL do servidor!
+echo.
+
+REM =====================================================
+REM Etapa 3: Limpar e Compilar
+REM =====================================================
+
+echo [3/5] Compilando projeto...
+echo.
+
+REM Limpar build anterior
+echo   Limpando builds anteriores...
+dotnet clean -c Release -v:quiet >nul 2>&1
+
+REM Restaurar pacotes
+echo   Restaurando pacotes NuGet...
+dotnet restore -v:quiet
+
+REM Compilar
+echo   Compilando Release x64...
+dotnet build -c Release -p:Platform=x64 -v:minimal
+
+if %errorLevel% NEQ 0 (
+    echo.
+    echo ERRO: Falha ao compilar o projeto!
+    echo Verifique os erros acima.
+    echo.
+    pause
+    exit /b 1
+)
+
+echo.
+echo   [OK] Compilacao concluida
+echo.
+
+REM =====================================================
+REM Etapa 4: Publicar Aplicacao
+REM =====================================================
+
+echo [4/5] Publicando aplicacao...
+echo.
+
+REM Criar diretorios de saida
+if not exist "publish" mkdir publish
+if exist "publish\app" rd /S /Q "publish\app"
+mkdir "publish\app"
+
+REM Publicar com TODAS as dependencias
+echo   Gerando pacote de publicacao...
+dotnet publish -c Release -p:Platform=x64 -o "publish\app" --self-contained false -v:quiet
+
+if %errorLevel% NEQ 0 (
+    echo.
+    echo ERRO: Falha ao publicar!
+    echo.
+    pause
+    exit /b 1
+)
+
+echo   [OK] Aplicacao publicada em: publish\app\
+
+REM Verificar DLLs criticas
+echo.
+echo   Verificando DLLs criticas...
+set "MISSING_DLLS=0"
+
+if not exist "publish\app\Microsoft.UI.Xaml.dll" (
+    echo   [ERRO] Microsoft.UI.Xaml.dll NAO gerado!
+    set /a MISSING_DLLS+=1
+
+    REM Tentar copiar de bin\Release
+    echo   Tentando copiar Microsoft.UI.Xaml.dll de bin\Release...
+    for /r "bin\x64\Release" %%f in (Microsoft.UI.Xaml.dll) do (
+        if exist "%%f" (
+            copy /Y "%%f" "publish\app\" >nul
+            echo   [OK] Microsoft.UI.Xaml.dll copiado de bin\Release
+            set /a MISSING_DLLS-=1
+            goto :found_xaml
+        )
+    )
+    :found_xaml
+) else (
+    echo   [OK] Microsoft.UI.Xaml.dll
+)
+
+if not exist "publish\app\WinRT.Runtime.dll" (
+    echo   [ERRO] WinRT.Runtime.dll NAO gerado!
+    set /a MISSING_DLLS+=1
+) else (
+    echo   [OK] WinRT.Runtime.dll
+)
+
+if not exist "publish\app\App1.dll" (
+    echo   [ERRO] App1.dll NAO gerado!
+    set /a MISSING_DLLS+=1
+) else (
+    echo   [OK] App1.dll
+)
+
+REM Copiar TODAS as DLLs e arquivos de bin\Release para publish\app
+echo.
+echo   Copiando dependencias adicionais de bin\Release...
+for /r "bin\x64\Release\net8.0-windows10.0.19041.0\win-x64" %%f in (*.dll *.exe) do (
+    if not exist "publish\app\%%~nxf" (
+        copy /Y "%%f" "publish\app\" >nul 2>&1
+    )
+)
+echo   [OK] Dependencias adicionais copiadas
+
+if %MISSING_DLLS% GTR 0 (
+    echo.
+    echo   [AVISO] %MISSING_DLLS% DLL^(s^) critica^(s^) ainda faltando!
+    echo   O aplicativo pode nao funcionar corretamente.
+    echo.
+)
+
+echo.
+
+REM =====================================================
+REM Etapa 5: Copiar Arquivos de Configuracao
+REM =====================================================
+
+echo [5/5] Preparando instalacao...
+echo.
+
+REM Copiar config.toml para o pacote
+copy /Y "config\config.toml" "publish\app\config.toml" >nul
+echo   [OK] config.toml copiado para o pacote
+
+REM Criar config.toml direto no ProgramData (se nao existir)
+set CONFIG_DEST=C:\ProgramData\GenialAgent\config.toml
+if not exist "C:\ProgramData\GenialAgent" mkdir "C:\ProgramData\GenialAgent"
+
+if not exist "%CONFIG_DEST%" (
+    echo.
+    echo   Criando config.toml em C:\ProgramData\GenialAgent...
+    copy /Y "config\config.toml" "%CONFIG_DEST%" >nul
+    if %errorLevel% EQU 0 (
+        echo   [OK] config.toml instalado automaticamente
+        echo   [AVISO] Edite C:\ProgramData\GenialAgent\config.toml e configure a URL!
+    ) else (
+        echo   [AVISO] Nao foi possivel copiar config.toml automaticamente
+        echo   Execute: install-config.ps1 como Administrador
+    )
+) else (
+    echo   [INFO] config.toml ja existe em C:\ProgramData\GenialAgent
+)
+
+REM Copiar scripts de instalacao
+if exist "install-config.ps1" (
+    copy /Y "install-config.ps1" "publish\app\install-config.ps1" >nul
+    echo   [OK] Script de instalacao copiado
+)
+
+REM Criar README de instalacao
+(
+echo # Instalacao do Genial Agent
+echo.
+echo ## Passos de Instalacao:
+echo.
+echo 1. Edite o arquivo config.toml e configure a URL do servidor
+echo 2. Execute: install-config.ps1 ^(como Administrador^)
+echo 3. Execute: App1.exe
+echo.
+echo ## Arquivos de Configuracao:
+echo.
+echo - config.toml: Configuracao do aplicativo
+echo - C:\ProgramData\GenialAgent\config.toml: Instalado automaticamente
+echo.
+echo ## Servidor Padrao:
+echo.
+echo O aplicativo esta configurado para: http://127.0.0.1:3000
+echo Edite config.toml para apontar para o servidor de producao.
+) > "publish\app\README-INSTALACAO.txt"
+
+echo   [OK] Documentacao criada
+echo.
+
+REM =====================================================
+REM Resumo Final
+REM =====================================================
+
+echo =====================================================
+echo  Build Concluido com Sucesso!
+echo =====================================================
+echo.
+echo Arquivos gerados:
+echo   - publish\app\App1.exe          (Executavel principal)
+echo   - publish\app\config.toml       (Configuracao - EDITE!)
+echo   - publish\app\install-config.ps1 (Instalador de config)
+echo   - publish\app\README-INSTALACAO.txt
+echo.
+echo Tamanho do pacote:
+for /f "tokens=3" %%a in ('dir /s "publish\app" ^| find "File(s)"') do set SIZE=%%a
+echo   %SIZE% bytes
+echo.
+echo =====================================================
+echo  PROXIMOS PASSOS:
+echo =====================================================
+echo.
+echo 1. Editar configuracao do servidor:
+echo    notepad config\config.toml
+echo.
+echo 2. INSTALAR NO SISTEMA (como Administrador):
+echo    install.cmd
+echo.
+echo    Isso vai:
+echo    - Instalar em: C:\Program Files\GenialID\
+echo    - Configurar em: C:\ProgramData\GenialID\
+echo    - Criar atalhos no Menu Iniciar
+echo.
+echo 3. OU testar localmente (sem instalar):
+echo    cd publish\app
+echo    App1.exe
+echo.
+echo 4. Para criar instalador MSIX:
+echo    - Abra App1.sln no Visual Studio
+echo    - Botao direito ^> Publish ^> Create App Packages
+echo.
+
+REM Perguntar se quer executar
+set /p RUN="Deseja executar o aplicativo agora? (S/N): "
+if /i "%RUN%"=="S" (
+    echo.
+    echo Iniciando Genial Agent...
+    start "" "%CD%\publish\app\App1.exe"
+    timeout /t 2 >nul
+    exit /b 0
+)
+
+echo.
+pause

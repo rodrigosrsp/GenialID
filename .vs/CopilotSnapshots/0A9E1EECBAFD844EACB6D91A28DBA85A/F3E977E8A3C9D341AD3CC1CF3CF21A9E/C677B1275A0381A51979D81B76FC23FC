@@ -1,0 +1,143 @@
+﻿# =====================================================
+# Encerrar processos App1 e reiniciar
+# =====================================================
+
+Write-Host ""
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host " Genial Agent - Reiniciar Aplicativo" -ForegroundColor Cyan
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+
+# Verificar processos rodando
+$processes = Get-Process -Name "App1" -ErrorAction SilentlyContinue
+
+if ($processes) {
+    Write-Host "Processos App1 encontrados:" -ForegroundColor Yellow
+    $processes | ForEach-Object {
+        Write-Host "  - PID: $($_.Id) | Memoria: $([math]::Round($_.WorkingSet64 / 1MB, 2)) MB" -ForegroundColor Gray
+    }
+    Write-Host ""
+    
+    Write-Host "Encerrando processos..." -ForegroundColor Yellow
+    Stop-Process -Name "App1" -Force -ErrorAction SilentlyContinue
+    
+    Start-Sleep -Seconds 2
+    
+    # Verificar se encerrou
+    $stillRunning = Get-Process -Name "App1" -ErrorAction SilentlyContinue
+    if ($stillRunning) {
+        Write-Host "[AVISO] Alguns processos ainda estao rodando!" -ForegroundColor Red
+        Write-Host "Forcando encerramento..." -ForegroundColor Yellow
+        $stillRunning | Stop-Process -Force
+        Start-Sleep -Seconds 1
+    }
+    
+    Write-Host "[OK] Processos encerrados" -ForegroundColor Green
+    Write-Host ""
+} else {
+    Write-Host "[INFO] Nenhum processo App1 rodando" -ForegroundColor Cyan
+    Write-Host ""
+}
+
+# Procurar executável
+Write-Host "Procurando App1.exe..." -ForegroundColor Yellow
+
+$possiblePaths = @(
+    "C:\Program Files\GenialID\App1.exe",
+    ".\publish\app\App1.exe",
+    ".\bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\App1.exe"
+)
+
+$exePath = $null
+foreach ($path in $possiblePaths) {
+    if (Test-Path $path) {
+        $exePath = (Resolve-Path $path).Path
+        Write-Host "[OK] Encontrado: $exePath" -ForegroundColor Green
+        break
+    }
+}
+
+if (-not $exePath) {
+    Write-Host "[ERRO] App1.exe nao encontrado!" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Execute build.cmd para compilar o projeto." -ForegroundColor Yellow
+    pause
+    exit 1
+}
+
+Write-Host ""
+Write-Host "Iniciando Genial Agent..." -ForegroundColor Cyan
+Write-Host ""
+
+# Executar
+try {
+    $process = Start-Process -FilePath $exePath -PassThru
+    
+    Write-Host "[OK] Processo iniciado!" -ForegroundColor Green
+    Write-Host "  PID: $($process.Id)" -ForegroundColor Gray
+    Write-Host ""
+    
+    Write-Host "Aguardando janela abrir..." -ForegroundColor Yellow
+    Start-Sleep -Seconds 5
+    
+    # Verificar se ainda está rodando
+    $running = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+    
+    if ($running) {
+        Write-Host "[OK] Aplicativo esta rodando!" -ForegroundColor Green
+        Write-Host ""
+        
+        # Tentar trazer para frente
+        Write-Host "Trazendo janela para frente..." -ForegroundColor Cyan
+        
+        Add-Type @"
+            using System;
+            using System.Runtime.InteropServices;
+            public class WinAPI {
+                [DllImport("user32.dll")]
+                [return: MarshalAs(UnmanagedType.Bool)]
+                public static extern bool SetForegroundWindow(IntPtr hWnd);
+                
+                [DllImport("user32.dll")]
+                [return: MarshalAs(UnmanagedType.Bool)]
+                public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+                
+                public const int SW_RESTORE = 9;
+            }
+"@
+        
+        $running.Refresh()
+        if ($running.MainWindowHandle -ne [IntPtr]::Zero) {
+            [WinAPI]::ShowWindow($running.MainWindowHandle, [WinAPI]::SW_RESTORE) | Out-Null
+            [WinAPI]::SetForegroundWindow($running.MainWindowHandle) | Out-Null
+            Write-Host "[OK] Janela restaurada" -ForegroundColor Green
+        } else {
+            Write-Host "[AVISO] MainWindowHandle nao encontrado" -ForegroundColor Yellow
+            Write-Host ""
+            Write-Host "A janela pode estar:" -ForegroundColor Cyan
+            Write-Host "  - Na barra de tarefas (minimizada)" -ForegroundColor White
+            Write-Host "  - Em outro desktop virtual" -ForegroundColor White
+            Write-Host "  - Pressione Alt+Tab para procurar" -ForegroundColor White
+        }
+        
+    } else {
+        Write-Host "[ERRO] Processo encerrou inesperadamente!" -ForegroundColor Red
+        Write-Host ""
+        Write-Host "Verifique os logs para mais detalhes." -ForegroundColor Yellow
+    }
+    
+} catch {
+    Write-Host "[ERRO] Falha ao iniciar: $($_.Exception.Message)" -ForegroundColor Red
+}
+
+Write-Host ""
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+
+Write-Host "Dicas:" -ForegroundColor Yellow
+Write-Host "  - Pressione Alt+Tab para ver janelas abertas" -ForegroundColor White
+Write-Host "  - Verifique a barra de tarefas" -ForegroundColor White
+Write-Host "  - Verifique icones ocultos (^ na bandeja)" -ForegroundColor White
+Write-Host ""
+
+pause

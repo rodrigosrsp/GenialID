@@ -1,0 +1,52 @@
+﻿# Uninstall-GenialAgent.ps1
+# Script para desinstalar o Genial Agent
+
+$ErrorActionPreference = "Stop"
+
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host " Genial Agent - Desinstalador" -ForegroundColor Cyan
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host ""
+
+# Procurar pacote instalado
+$packages = Get-AppxPackage | Where-Object { $_.Name -like "*GenialAgent*" -or $_.Name -like "*App1*" }
+
+if ($packages.Count -eq 0) {
+    Write-Host "Genial Agent não está instalado." -ForegroundColor Yellow
+    exit 0
+}
+
+Write-Host "Pacotes encontrados:" -ForegroundColor Yellow
+$packages | ForEach-Object {
+    Write-Host "  - $($_.Name) (Versão: $($_.Version))" -ForegroundColor White
+}
+Write-Host ""
+
+$confirm = Read-Host "Deseja desinstalar? (S/N)"
+if ($confirm -ne "S" -and $confirm -ne "s") {
+    Write-Host "Operação cancelada." -ForegroundColor Yellow
+    exit 0
+}
+
+Write-Host "Desinstalando..." -ForegroundColor Yellow
+
+try {
+    $packages | ForEach-Object {
+        Remove-AppxPackage -Package $_.PackageFullName -ErrorAction Stop
+        Write-Host "✓ $($_.Name) desinstalado" -ForegroundColor Green
+    }
+    
+    Write-Host ""
+    Write-Host "✓ Genial Agent desinstalado com sucesso!" -ForegroundColor Green
+    
+} catch {
+    Write-Host "Erro ao desinstalar:" -ForegroundColor Red
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ""
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host " Desinstalação concluída!" -ForegroundColor Green
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host ""

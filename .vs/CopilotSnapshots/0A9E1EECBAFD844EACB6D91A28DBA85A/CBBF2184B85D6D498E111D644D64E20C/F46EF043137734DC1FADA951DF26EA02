@@ -1,0 +1,165 @@
+﻿@echo off
+REM =====================================================
+REM Verificar instalacao do Genial Agent
+REM Diagnostico completo
+REM =====================================================
+
+title Genial Agent - Verificacao
+
+echo.
+echo =====================================================
+echo  Genial Agent - Verificacao de Instalacao
+echo =====================================================
+echo.
+
+echo [1/7] Verificando arquivos em Program Files...
+echo.
+
+if exist "C:\Program Files\GenialID\App1.exe" (
+    echo [OK] App1.exe: C:\Program Files\GenialID\App1.exe
+    for %%A in ("C:\Program Files\GenialID\App1.exe") do echo     Tamanho: %%~zA bytes
+) else (
+    echo [ERRO] App1.exe NAO encontrado em C:\Program Files\GenialID\
+)
+
+if exist "C:\Program Files\GenialID\Microsoft.UI.Xaml.dll" (
+    echo [OK] Microsoft.UI.Xaml.dll
+) else (
+    echo [ERRO] Microsoft.UI.Xaml.dll NAO encontrado!
+)
+
+if exist "C:\Program Files\GenialID\WinRT.Runtime.dll" (
+    echo [OK] WinRT.Runtime.dll
+) else (
+    echo [ERRO] WinRT.Runtime.dll NAO encontrado!
+)
+
+if exist "C:\Program Files\GenialID\App1.dll" (
+    echo [OK] App1.dll
+) else (
+    echo [ERRO] App1.dll NAO encontrado!
+)
+
+echo.
+echo [2/7] Verificando configuracao em ProgramData...
+echo.
+
+if exist "C:\ProgramData\GenialID\config.toml" (
+    echo [OK] config.toml: C:\ProgramData\GenialID\config.toml
+    echo.
+    echo Conteudo:
+    type "C:\ProgramData\GenialID\config.toml"
+) else if exist "C:\ProgramData\GenialAgent\config.toml" (
+    echo [OK] config.toml: C:\ProgramData\GenialAgent\config.toml
+    echo.
+    echo Conteudo:
+    type "C:\ProgramData\GenialAgent\config.toml"
+) else (
+    echo [ERRO] config.toml NAO encontrado!
+    echo.
+    echo O app usara configuracao padrao (127.0.0.1:3000)
+)
+
+echo.
+echo [3/7] Verificando .NET Runtime...
+echo.
+
+dotnet --list-runtimes | findstr "WindowsDesktop.App 8.0"
+if %errorLevel% NEQ 0 (
+    echo [ERRO] .NET 8 Desktop Runtime NAO instalado!
+) else (
+    echo [OK] .NET 8 Desktop Runtime instalado
+)
+
+echo.
+echo [4/7] Verificando processos em execucao...
+echo.
+
+tasklist /FI "IMAGENAME eq App1.exe" 2>nul | findstr App1.exe
+if %errorLevel% EQU 0 (
+    echo [INFO] App1.exe ESTA rodando
+) else (
+    echo [INFO] App1.exe NAO esta rodando
+)
+
+echo.
+echo [5/7] Verificando permissoes...
+echo.
+
+icacls "C:\Program Files\GenialID\App1.exe" | findstr "BUILTIN\Users"
+if %errorLevel% EQU 0 (
+    echo [OK] Usuarios tem permissao para executar
+) else (
+    echo [AVISO] Usuarios podem nao ter permissao
+)
+
+echo.
+echo [6/7] Testando conectividade (se config existe)...
+echo.
+
+REM Extrair URL do config.toml se existir
+if exist "C:\ProgramData\GenialID\config.toml" (
+    findstr "url" "C:\ProgramData\GenialID\config.toml"
+) else if exist "C:\ProgramData\GenialAgent\config.toml" (
+    findstr "url" "C:\ProgramData\GenialAgent\config.toml"
+)
+
+echo.
+echo [7/7] Resumo de problemas...
+echo.
+
+set "PROBLEMS=0"
+
+if not exist "C:\Program Files\GenialID\App1.exe" (
+    echo [PROBLEMA] App1.exe nao instalado
+    set /a PROBLEMS+=1
+)
+
+if not exist "C:\Program Files\GenialID\Microsoft.UI.Xaml.dll" (
+    echo [PROBLEMA] DLLs faltando
+    set /a PROBLEMS+=1
+)
+
+if not exist "C:\ProgramData\GenialID\config.toml" (
+    if not exist "C:\ProgramData\GenialAgent\config.toml" (
+        echo [PROBLEMA] config.toml nao encontrado
+        set /a PROBLEMS+=1
+    )
+)
+
+dotnet --list-runtimes | findstr "WindowsDesktop.App 8.0" >nul 2>&1
+if %errorLevel% NEQ 0 (
+    echo [PROBLEMA] .NET Runtime faltando ou incorreto
+    set /a PROBLEMS+=1
+)
+
+echo.
+echo =====================================================
+echo  Diagnostico Concluido
+echo =====================================================
+echo.
+
+if %PROBLEMS% EQU 0 (
+    echo [OK] Nenhum problema obvio detectado
+    echo.
+    echo O app deve estar funcional.
+    echo Se ainda nao abre, execute: executar-debug.cmd
+) else (
+    echo [AVISO] %PROBLEMS% problema(s) encontrado(s)
+    echo.
+    echo SOLUCOES:
+    echo.
+    echo 1. Se DLLs faltando ou app nao instalado:
+    echo    build.cmd
+    echo    install.cmd
+    echo.
+    echo 2. Se config.toml faltando:
+    echo    powershell -ExecutionPolicy Bypass -File criar-config.ps1
+    echo.
+    echo 3. Se .NET Runtime faltando:
+    echo    https://dotnet.microsoft.com/download/dotnet/8.0
+    echo.
+)
+
+echo.
+pause

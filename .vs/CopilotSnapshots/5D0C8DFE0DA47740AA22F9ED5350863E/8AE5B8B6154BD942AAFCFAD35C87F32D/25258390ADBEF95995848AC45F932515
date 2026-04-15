@@ -1,0 +1,1804 @@
+﻿const path = require("path");
+const fs = require("fs");
+require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") });
+require("dotenv").config();
+
+const express = require("express");
+const cors = require("cors");
+const db = require("./db");
+const bcrypt = require("bcrypt");
+const jwt = require("jsonwebtoken");
+
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+const staticPathCandidates = [
+  path.join(__dirname, "frontend"),
+  path.join(__dirname, "..", "frontend")
+];
+const staticPath = staticPathCandidates.find(candidate => fs.existsSync(candidate)) || staticPathCandidates[1];
+
+console.log(`📂 Serving static files from: ${staticPath}`);
+app.use(express.static(staticPath, {
+  etag: false,
+  lastModified: false,
+  setHeaders: (res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.setHeader("Surrogate-Control", "no-store");
+  }
+}));
+// ✅ Usar proxy confiável para localhost/docker
+app.set("trust proxy", true);
+
+const SECRET = process.env.JWT_SECRET || "supersecret";
+const N8N_WEBHOOK = process.env.N8N_WEBHOOK_URL;
+const N8N_INTERNAL_BASE_URL = process.env.N8N_INTERNAL_BASE_URL || "http://automation-n8n:5678";
+const RUSTDESK_URL_TEMPLATE = process.env.RUSTDESK_URL_TEMPLATE || "rustdesk://{id}";
+const RUSTDESK_PUBLIC_KEY = process.env.RUSTDESK_PUBLIC_KEY || "";
+
+function buildRustDeskUrl(rustdeskId) {
+  if (!rustdeskId) return null;
+  let url = RUSTDESK_URL_TEMPLATE.replace("{id}", encodeURIComponent(rustdeskId));
+  if (RUSTDESK_PUBLIC_KEY) {
+    const joiner = url.includes("?") ? "&" : "?";
+    url = `${url}${joiner}key=${encodeURIComponent(RUSTDESK_PUBLIC_KEY)}`;
+  }
+  return url;
+}
+
+async function assertDatabaseReady() {
+  const requiredTables = [
+    "schema_migrations",
+    "users",
+    "events",
+    "onboarding_events",
+    "equipment_assets",
+    "stock_items",
+    "invoices",
+    "devices"
+  ];
+
+  for (const tableName of requiredTables) {
+    const result = await db.query("SELECT to_regclass($1) AS table_name", [`public.${tableName}`]);
+
+    if (!result.rows[0]?.table_name) {
+      throw new Error(`Tabela obrigatória ausente: ${tableName}. Execute 'npm run migrate' antes de iniciar a API.`);
+    }
+  }
+}
+
+async function ensureBootstrapUser() {
+  const email = process.env.FIRST_ADMIN_EMAIL?.trim();
+  const password = process.env.FIRST_ADMIN_PASSWORD?.trim();
+  const role = process.env.FIRST_ADMIN_ROLE?.trim() || "admin";
+
+  if (!email || !password) {
+    return;
+  }
+
+  const existingUser = await db.query(
+    "SELECT id FROM users WHERE email = $1",
+    [email]
+  );
+
+  if (existingUser.rows.length > 0) {
+    return;
+  }
+
+  const hashedPassword = await bcrypt.hash(password, 10);
+
+  await db.query(
+    "INSERT INTO users (email, password, role, created_at) VALUES ($1, $2, $3, NOW())",
+    [email, hashedPassword, role]
+  );
+
+  console.log(`👤 Bootstrap user created for ${email}`);
+}
+
+function buildN8nWebhookCandidates(rawUrl) {
+  const candidates = [];
+
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+
+      candidates.push(`${N8N_INTERNAL_BASE_URL}${parsed.pathname}${parsed.search}`);
+      candidates.push(rawUrl);
+
+      if (parsed.protocol === "https:") {
+        candidates.push(`${parsed.toString().replace(/^https:/, "http:")}`);
+      }
+    } catch {
+      candidates.push(`${N8N_INTERNAL_BASE_URL}${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`);
+      candidates.push(`${N8N_INTERNAL_BASE_URL}${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`);
+    }
+  }
+
+  return [...new Set(candidates.filter(Boolean))];
+}
+
+async function dispatchN8nWebhook(payload) {
+  const attempts = [];
+
+  for (const webhookUrl of buildN8nWebhookCandidates(N8N_WEBHOOK)) {
+    try {
+      const response = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      const responseText = await response.text();
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} - ${responseText || "sem resposta"}`);
+      }
+
+      let parsedResponse = null;
+
+      try {
+        parsedResponse = responseText ? JSON.parse(responseText) : null;
+      } catch {
+        parsedResponse = null;
+      }
+
+      if (parsedResponse && parsedResponse.success === false) {
+        throw new Error(`Webhook retornou falha: ${responseText}`);
+      }
+
+      return {
+        webhookUrl,
+        responseText,
+        parsedResponse
+      };
+    } catch (error) {
+      attempts.push(`${webhookUrl}: ${error.message}`);
+    }
+  }
+
+  throw new Error(attempts.join(" | "));
+}
+
+async function getN8nStatus() {
+  try {
+    const response = await fetch(`${N8N_INTERNAL_BASE_URL}/healthz`);
+    const data = await response.json().catch(() => ({}));
+
+    return {
+      ok: response.ok,
+      statusCode: response.status,
+      details: data.status || data.message || "ok"
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      statusCode: 0,
+      details: error.message
+    };
+  }
+}
+
+function scheduleOnboardingTimeoutCheck(id) {
+  setTimeout(async () => {
+    try {
+      const result = await db.query(
+        "SELECT status, employee_name, email FROM onboarding_events WHERE id = $1",
+        [id]
+      );
+
+      if (!result.rows.length) {
+        return;
+      }
+
+      if (result.rows[0].status === "running") {
+        const timeoutMessage = "n8n recebeu o webhook, mas o fluxo não atualizou o status dentro do tempo esperado";
+
+        await db.query(
+          "UPDATE onboarding_events SET status = $1, error_message = $2, completed_at = NOW() WHERE id = $3",
+          ["error", timeoutMessage, id]
+        );
+
+        await db.query(
+          "INSERT INTO events (type, payload) VALUES ($1, $2)",
+          [
+            "ONBOARDING_ERROR",
+            JSON.stringify({
+              onboarding_id: id,
+              employee_name: result.rows[0].employee_name,
+              email: result.rows[0].email,
+              error: timeoutMessage
+            })
+          ]
+        );
+      }
+    } catch (error) {
+      console.error(`TIMEOUT CHECK ERROR ${id}:`, error.message);
+    }
+  }, 30000);
+}
+
+function readBearerToken(authHeader = "") {
+  const [scheme, token] = authHeader.split(" ");
+
+  if (scheme !== "Bearer" || !token) {
+    return null;
+  }
+
+  return token;
+}
+
+function authenticateRequest(req, res, next) {
+  const token = readBearerToken(req.headers.authorization || "");
+
+  if (!token) {
+    return res.status(401).json({ error: "Sessão inválida ou expirada" });
+  }
+
+  try {
+    req.user = jwt.verify(token, SECRET);
+    return next();
+  } catch {
+    return res.status(401).json({ error: "Sessão inválida ou expirada" });
+  }
+}
+
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user?.role || !allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({ error: "Acesso negado" });
+    }
+
+    return next();
+  };
+}
+
+// Helper: obter IP real do cliente
+function getClientIP(req) {
+  return req.ip || 
+    req.headers["x-forwarded-for"]?.split(",")[0].trim() || 
+    req.connection.remoteAddress || 
+    "desconhecido";
+}
+
+function normalizeIP(ip) {
+  if (!ip) return null;
+  const v = String(ip).trim();
+  if (!v) return null;
+
+  // Express/proxy may expose IPv4 as ::ffff:x.x.x.x
+  if (v.startsWith("::ffff:")) return v.slice(7);
+  return v;
+}
+
+function isPrivateOrLocalIP(ip) {
+  const value = normalizeIP(ip);
+  if (!value) return true;
+
+  // IPv6 loopback/link-local/ULA
+  if (value === "::1" || value.toLowerCase().startsWith("fe80:") || value.toLowerCase().startsWith("fc") || value.toLowerCase().startsWith("fd")) {
+    return true;
+  }
+
+  const parts = value.split(".");
+  if (parts.length !== 4 || parts.some(p => Number.isNaN(Number(p)))) return false;
+
+  const [a, b] = parts.map(Number);
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  return false;
+}
+
+// ME (usuário logado)
+app.get("/api/me", authenticateRequest, async (req, res) => {
+  try {
+    res.json({
+      id: req.user.id,
+      email: req.user.email,
+      role: req.user.role
+    });
+  } catch (err) {
+    res.status(500).json({ error: "Erro ao buscar usuário" });
+  }
+});
+
+// HEALTH
+app.get("/health", async (req, res) => {
+  try {
+    await db.query("SELECT 1");
+    res.send("ok");
+  } catch (err) {
+    res.status(500).send("db error");
+  }
+});
+
+// LOGIN
+app.post("/api/login", async (req, res) => {
+  const { email, password } = req.body;
+
+  try {
+    const result = await db.query(
+      "SELECT * FROM users WHERE email = $1",
+      [email]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(401).json({ message: "Usuário não encontrado" });
+    }
+
+    const user = result.rows[0];
+
+    // Users created via Google (no password) can't login with password
+    if (!user.password && password) {
+      return res.status(401).json({ message: "Use o login com Google para esta conta" });
+    }
+
+    const valid = await bcrypt.compare(password, user.password);
+
+    if (!valid) {
+      return res.status(401).json({ message: "Senha inválida" });
+    }
+
+    const token = jwt.sign(
+      { id: user.id, email: user.email, role: user.role },
+      SECRET,
+      { expiresIn: "1d" }
+    );
+
+    // ✅ Registrar login com IP do cliente
+    const ip = getClientIP(req);
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [
+        "USER_LOGIN",
+        JSON.stringify({ userId: user.id, email: user.email, ip: ip })
+      ]
+    );
+
+    res.json({ token });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Erro interno" });
+  }
+});
+
+// GOOGLE OAUTH — verify Google ID token and issue JWT
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
+const GOOGLE_ALLOWED_DOMAIN = process.env.GOOGLE_ALLOWED_DOMAIN || "genialcare.com.br";
+
+app.post("/api/auth/google", async (req, res) => {
+  try {
+    const { credential } = req.body;
+    if (!credential) {
+      return res.status(400).json({ message: "Token Google ausente" });
+    }
+
+    // Decode and verify Google ID token (JWT)
+    // Google tokens are JWTs signed by Google — verify via Google's tokeninfo endpoint
+    const googleRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+    if (!googleRes.ok) {
+      return res.status(401).json({ message: "Token Google inválido" });
+    }
+
+    const googleUser = await googleRes.json();
+
+    // Verify audience matches our client ID
+    if (GOOGLE_CLIENT_ID && googleUser.aud !== GOOGLE_CLIENT_ID) {
+      return res.status(401).json({ message: "Token não pertence a esta aplicação" });
+    }
+
+    // Verify email is verified
+    if (googleUser.email_verified !== "true") {
+      return res.status(401).json({ message: "E-mail Google não verificado" });
+    }
+
+    const email = googleUser.email;
+
+    // Verify domain if configured
+    if (GOOGLE_ALLOWED_DOMAIN && !email.endsWith(`@${GOOGLE_ALLOWED_DOMAIN}`)) {
+      return res.status(403).json({ message: `Acesso restrito ao domínio @${GOOGLE_ALLOWED_DOMAIN}` });
+    }
+
+    // Find or create user
+    let userResult = await db.query("SELECT * FROM users WHERE email = $1", [email]);
+
+    if (userResult.rows.length === 0) {
+      // Auto-create user with 'user' role for Google logins
+      await db.query(
+        "INSERT INTO users (email, password, role, created_at) VALUES ($1, NULL, $2, NOW())",
+        [email, "user"]
+      );
+      userResult = await db.query("SELECT * FROM users WHERE email = $1", [email]);
+      console.log(`👤 Google user auto-created: ${email}`);
+    }
+
+    const user = userResult.rows[0];
+
+    const token = jwt.sign(
+      { id: user.id, email: user.email, role: user.role },
+      SECRET,
+      { expiresIn: "1d" }
+    );
+
+    const ip = getClientIP(req);
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      ["USER_LOGIN_GOOGLE", JSON.stringify({ userId: user.id, email, ip, name: googleUser.name })]
+    );
+
+    res.json({ token });
+  } catch (err) {
+    console.error("Google auth error:", err);
+    res.status(500).json({ message: "Erro na autenticação Google" });
+  }
+});
+
+// GET Google Client ID for frontend
+app.get("/api/auth/google-client-id", (req, res) => {
+  res.json({ clientId: GOOGLE_CLIENT_ID });
+});
+
+// EVENTS
+app.get("/api/events", authenticateRequest, async (req, res) => {
+  try {
+    const result = await db.query(
+      "SELECT * FROM onboarding_events ORDER BY id DESC"
+    );
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error("EVENTS ERROR:", err);
+    res.status(500).json({ error: "erro ao buscar eventos" });
+  }
+});
+
+// Executar onboarding de forma assíncrona (fire and forget)
+// ⚠️ IMPORTANTE: Backend NÃO espera resposta, apenas envia webhook
+async function executeOnboardingAsync(id, onboarding, userEmail, userIP) {
+  try {
+    console.log(`🚀 Enviando onboarding ${id} para n8n...`);
+
+    // ✅ Registrar início da execução
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [
+        "ONBOARDING_START",
+        JSON.stringify({
+          onboarding_id: id,
+          employee_name: onboarding.employee_name,
+          email: onboarding.email,
+          initiated_by: userEmail,
+          ip: userIP
+        })
+      ]
+    );
+
+    if (!N8N_WEBHOOK) {
+      throw new Error("N8N_WEBHOOK_URL não configurado");
+    }
+
+    const payload = {
+      ...onboarding,
+      onboarding_id: id,
+      initiated_by: userEmail,
+      ip: userIP
+    };
+
+    const webhookResult = await dispatchN8nWebhook(payload);
+
+    await db.query(
+      "UPDATE onboarding_events SET status = $1, error_message = NULL, completed_at = NOW() WHERE id = $2",
+      ["done", id]
+    );
+
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [
+        "ONBOARDING_COMPLETE",
+        JSON.stringify({
+          onboarding_id: id,
+          employee_name: onboarding.employee_name,
+          email: onboarding.email,
+          executed_by: userEmail,
+          webhook_url: webhookResult.webhookUrl,
+          ip: userIP
+        })
+      ]
+    );
+
+    scheduleOnboardingTimeoutCheck(id);
+
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [
+        "ONBOARDING_WEBHOOK_DISPATCHED",
+        JSON.stringify({
+          onboarding_id: id,
+          employee_name: onboarding.employee_name,
+          email: onboarding.email,
+          executed_by: userEmail,
+          webhook_url: webhookResult.webhookUrl,
+          ip: userIP
+        })
+      ]
+    );
+
+    console.log(`✅ Webhook enviado para n8n via ${webhookResult.webhookUrl}`);
+
+  } catch (err) {
+    console.error(`❌ Erro ao enviar webhook ${id}:`, err.message);
+
+    await db.query(
+      "UPDATE onboarding_events SET status = $1, error_message = $2, completed_at = NOW() WHERE id = $3",
+      ["error", err.message, id]
+    );
+
+    // ✅ Registrar erro se não conseguir enviar
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [
+        "ONBOARDING_ERROR",
+        JSON.stringify({
+          onboarding_id: id,
+          employee_name: onboarding.employee_name,
+          email: onboarding.email,
+          executed_by: userEmail,
+          error: `Erro ao enviar webhook: ${err.message}`,
+          ip: userIP
+        })
+      ]
+    );
+  }
+}
+
+app.post("/api/onboarding/:id/execute", authenticateRequest, async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const result = await db.query(
+      "SELECT * FROM onboarding_events WHERE id = $1",
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: "Onboarding não encontrado" });
+    }
+
+    const onboarding = result.rows[0];
+
+    if (onboarding.status === "running") {
+      return res.status(400).json({ error: "Já está em execução" });
+    }
+
+    if (onboarding.status === "done") {
+      return res.status(400).json({ error: "Já foi executado" });
+    }
+
+    // ✅ Capturar usuário e IP
+    const userEmail = req.user.email || "desconhecido";
+    const userIP = getClientIP(req);
+
+    // Atualizar status para "running"
+    await db.query(
+      "UPDATE onboarding_events SET status = $1 WHERE id = $2",
+      ["running", id]
+    );
+
+    // ⚡ IMPORTANTE: Responder IMEDIATAMENTE ao cliente
+    res.json({
+      success: true,
+      message: "Onboarding iniciado com sucesso",
+      id: id
+    });
+
+    // 🔥 Executar n8n de forma assíncrona (non-blocking)
+    executeOnboardingAsync(id, onboarding, userEmail, userIP).catch(err => {
+      console.error("Erro em background:", err);
+    });
+
+  } catch (err) {
+    console.error("EXECUTE ERROR:", err);
+
+    res.status(500).json({
+      error: err.message || "Falha ao iniciar onboarding"
+    });
+  }
+});
+
+// GET STATUS de um onboarding específico
+app.get("/api/onboarding/:id", authenticateRequest, async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const result = await db.query(
+      "SELECT id, status, error_message, completed_at FROM onboarding_events WHERE id = $1",
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: "Onboarding não encontrado" });
+    }
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error("GET STATUS ERROR:", err);
+    res.status(500).json({ error: "Erro ao buscar status" });
+  }
+});
+
+// TEST DB
+app.get("/api/test-db", authenticateRequest, requireRole("admin"), async (req, res) => {
+  const result = await db.query("SELECT NOW()");
+  res.json(result.rows[0]);
+});
+
+// ===== USERS ENDPOINTS =====
+
+// CREATE USER
+app.post("/api/users", authenticateRequest, requireRole("admin"), async (req, res) => {
+  const { email, password, role } = req.body;
+
+  try {
+    if (!email || !password || !role) {
+      return res.status(400).json({ message: "Email, senha e papel são obrigatórios" });
+    }
+
+    // Verificar se usuário já existe
+    const existing = await db.query(
+      "SELECT id FROM users WHERE email = $1",
+      [email]
+    );
+
+    if (existing.rows.length > 0) {
+      return res.status(409).json({ message: "Usuário já existe" });
+    }
+
+    // Hash password
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    const result = await db.query(
+      "INSERT INTO users (email, password, role, created_at) VALUES ($1, $2, $3, NOW()) RETURNING id, email, role, created_at",
+      [email, hashedPassword, role]
+    );
+
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [
+        "USER_CREATE",
+        JSON.stringify({ email: result.rows[0].email, role: result.rows[0].role })
+      ]
+    );
+
+    res.status(201).json({
+      message: "Usuário criado com sucesso",
+      user: result.rows[0]
+    });
+
+  } catch (err) {
+    console.error("CREATE USER ERROR:", err);
+    res.status(500).json({ message: "Erro ao criar usuário" });
+  }
+});
+
+// LIST USERS
+app.get("/api/users", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const result = await db.query(
+      "SELECT id, email, role, created_at FROM users ORDER BY created_at DESC"
+    );
+
+    res.json(result.rows);
+
+  } catch (err) {
+    console.error("LIST USERS ERROR:", err);
+    res.status(500).json({ message: "Erro ao listar usuários" });
+  }
+});
+
+// DELETE USER
+app.delete("/api/users/:id", authenticateRequest, requireRole("admin"), async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const result = await db.query(
+      "DELETE FROM users WHERE id = $1 RETURNING id",
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "Usuário não encontrado" });
+    }
+
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [
+        "USER_DELETE",
+        JSON.stringify({ id })
+      ]
+    );
+
+    res.json({ message: "Usuário deletado com sucesso" });
+
+  } catch (err) {
+    console.error("DELETE USER ERROR:", err);
+    res.status(500).json({ message: "Erro ao deletar usuário" });
+  }
+});
+
+// ===== EQUIPMENT ENDPOINTS =====
+
+app.get("/api/equipment", authenticateRequest, async (req, res) => {
+  try {
+    const result = await db.query(`
+      SELECT
+        id,
+        employee_name,
+        email,
+        team,
+        role_name,
+        asset_type,
+        brand,
+        model,
+        operating_system,
+        serial_number,
+        ram_gb,
+        warranty_until,
+        status,
+        notes,
+        offboarding_reason,
+        deactivated_at,
+        created_at,
+        updated_at
+      FROM equipment_assets
+      ORDER BY status = 'active' DESC, employee_name ASC
+    `);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error("LIST EQUIPMENT ERROR:", err);
+    res.status(500).json({ message: "Erro ao listar equipamentos" });
+  }
+});
+
+// GET /api/inventory — unified view: devices + stock_items
+app.get("/api/inventory", authenticateRequest, async (req, res) => {
+  try {
+    // Devices with person info
+    const devicesRes = await db.query(`
+      SELECT d.id, d.genial_id, d.hostname, d.manufacturer, d.model, d.serial_number,
+             d.os_name, d.platform, d.status as device_status, d.ram_total_mb,
+             d.cpu_model, d.last_seen_at, d.created_at,
+             p.name as person_name, p.email as person_email, p.team as person_team,
+             u.name as unit_name,
+             CASE WHEN p.id IS NOT NULL THEN 'ativo' ELSE 'inativo' END as inventory_status
+      FROM devices d
+      LEFT JOIN people p ON d.person_id = p.id
+      LEFT JOIN units u ON d.unit_id = u.id
+      ORDER BY d.hostname
+    `);
+    // Stock items
+    const stockRes = await db.query(`
+      SELECT id, item_name, category, quantity, minimum_quantity, location, status, notes, created_at
+      FROM stock_items ORDER BY created_at DESC
+    `);
+    res.json({
+      devices: devicesRes.rows,
+      stock: stockRes.rows,
+      total_devices: devicesRes.rows.length,
+      total_stock: stockRes.rows.length,
+      active_devices: devicesRes.rows.filter(d => d.inventory_status === 'ativo').length,
+      inactive_devices: devicesRes.rows.filter(d => d.inventory_status === 'inativo').length,
+    });
+  } catch (err) {
+    console.error("INVENTORY ERROR:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/equipment", authenticateRequest, async (req, res) => {
+  const {
+    employee_name,
+    email,
+    team,
+    role_name,
+    asset_type,
+    brand,
+    model,
+    operating_system,
+    serial_number,
+    ram_gb,
+    warranty_until,
+    notes
+  } = req.body;
+
+  try {
+    if (!employee_name || !asset_type) {
+      return res.status(400).json({ message: "Nome do colaborador e tipo do equipamento são obrigatórios" });
+    }
+
+    const result = await db.query(
+      `INSERT INTO equipment_assets (
+        employee_name, email, team, role_name, asset_type, brand, model,
+        operating_system, serial_number, ram_gb, warranty_until, notes
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      RETURNING *`,
+      [
+        employee_name,
+        email || null,
+        team || null,
+        role_name || null,
+        asset_type,
+        brand || null,
+        model || null,
+        operating_system || null,
+        serial_number || null,
+        ram_gb || null,
+        warranty_until || null,
+        notes || null
+      ]
+    );
+
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error("CREATE EQUIPMENT ERROR:", err);
+    res.status(500).json({ message: "Erro ao cadastrar equipamento" });
+  }
+});
+
+app.patch("/api/equipment/:id/deactivate", authenticateRequest, async (req, res) => {
+  const { id } = req.params;
+  const { offboarding_reason } = req.body;
+
+  try {
+    const result = await db.query(
+      `UPDATE equipment_assets
+       SET status = 'inactive',
+           offboarding_reason = $1,
+           deactivated_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING *`,
+      [offboarding_reason || null, id]
+    );
+
+    if (!result.rows.length) {
+      return res.status(404).json({ message: "Equipamento não encontrado" });
+    }
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error("DEACTIVATE EQUIPMENT ERROR:", err);
+    res.status(500).json({ message: "Erro ao desativar equipamento" });
+  }
+});
+
+// ===== STOCK ENDPOINTS =====
+
+app.get("/api/stock", authenticateRequest, async (req, res) => {
+  try {
+    const result = await db.query(`
+      SELECT id, item_name, category, quantity, minimum_quantity, location, status, notes, created_at, updated_at
+      FROM stock_items
+      ORDER BY status = 'active' DESC, item_name ASC
+    `);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error("LIST STOCK ERROR:", err);
+    res.status(500).json({ message: "Erro ao listar estoque" });
+  }
+});
+
+app.post("/api/stock", authenticateRequest, async (req, res) => {
+  const { item_name, category, quantity, minimum_quantity, location, notes } = req.body;
+
+  try {
+    if (!item_name) {
+      return res.status(400).json({ message: "Nome do item é obrigatório" });
+    }
+
+    const result = await db.query(
+      `INSERT INTO stock_items (item_name, category, quantity, minimum_quantity, location, notes)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [
+        item_name,
+        category || null,
+        Number(quantity || 0),
+        Number(minimum_quantity || 0),
+        location || null,
+        notes || null
+      ]
+    );
+
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      ["STOCK_CREATE", JSON.stringify({ item_name, quantity: Number(quantity || 0) })]
+    );
+
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error("CREATE STOCK ERROR:", err);
+    res.status(500).json({ message: "Erro ao cadastrar item de estoque" });
+  }
+});
+
+app.patch("/api/stock/:id", authenticateRequest, async (req, res) => {
+  const { id } = req.params;
+  const { quantity, minimum_quantity, location, notes, status } = req.body;
+
+  try {
+    const result = await db.query(
+      `UPDATE stock_items
+       SET quantity = COALESCE($1, quantity),
+           minimum_quantity = COALESCE($2, minimum_quantity),
+           location = COALESCE($3, location),
+           notes = COALESCE($4, notes),
+           status = COALESCE($5, status),
+           updated_at = NOW()
+       WHERE id = $6
+       RETURNING *`,
+      [
+        quantity === undefined ? null : Number(quantity),
+        minimum_quantity === undefined ? null : Number(minimum_quantity),
+        location ?? null,
+        notes ?? null,
+        status ?? null,
+        id
+      ]
+    );
+
+    if (!result.rows.length) {
+      return res.status(404).json({ message: "Item de estoque não encontrado" });
+    }
+
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [
+        "STOCK_UPDATE",
+        JSON.stringify({ id, item_name: result.rows[0].item_name, quantity: result.rows[0].quantity, status: result.rows[0].status })
+      ]
+    );
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error("UPDATE STOCK ERROR:", err);
+    res.status(500).json({ message: "Erro ao atualizar item de estoque" });
+  }
+});
+
+app.get("/api/monitoring/status", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const [dbResult, n8nStatus, queueResult, recentEventsResult] = await Promise.all([
+      db.query("SELECT NOW() AS server_time"),
+      getN8nStatus(),
+      db.query(`
+        SELECT
+          COUNT(*) FILTER (WHERE status = 'pending') AS pending,
+          COUNT(*) FILTER (WHERE status = 'running') AS running,
+          COUNT(*) FILTER (WHERE status = 'done') AS done,
+          COUNT(*) FILTER (WHERE status = 'error') AS error
+        FROM onboarding_events
+      `),
+      db.query(`
+        SELECT type, created_at
+        FROM events
+        ORDER BY created_at DESC
+        LIMIT 10
+      `)
+    ]);
+
+    res.json({
+      api: {
+        ok: true,
+        uptimeSeconds: Math.round(process.uptime())
+      },
+      database: {
+        ok: true,
+        serverTime: dbResult.rows[0].server_time
+      },
+      n8n: n8nStatus,
+      queue: queueResult.rows[0],
+      recentEvents: recentEventsResult.rows,
+      communication: {
+        lastEventAt: recentEventsResult.rows[0]?.created_at || null,
+        lastEventType: recentEventsResult.rows[0]?.type || null
+      }
+    });
+  } catch (err) {
+    console.error("MONITORING STATUS ERROR:", err);
+    res.status(500).json({ message: "Erro ao buscar status de monitoramento" });
+  }
+});
+
+// ===== LOGS/EVENTS ENDPOINTS =====
+
+// GET LOGS (all events)
+app.get("/api/logs", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const result = await db.query(`
+      SELECT 
+        id,
+        type,
+        payload,
+        created_at
+      FROM events 
+      ORDER BY created_at DESC 
+      LIMIT 100
+    `);
+
+    // Format logs
+    const logs = result.rows.map(log => {
+      let payload = {};
+      try {
+        payload = typeof log.payload === 'string' ? JSON.parse(log.payload) : log.payload || {};
+      } catch (e) {
+        payload = { raw: log.payload };
+      }
+
+      // ✅ Determinar status baseado no tipo de evento
+      let status = "sucesso";
+      if (log.type === "ONBOARDING_ERROR") status = "erro";
+      if (log.type === "ONBOARDING_START") status = "em andamento";
+
+      return {
+        id: log.id,
+        type: log.type,
+        timestamp: log.created_at,
+        user: payload.email || payload.initiated_by || payload.executed_by || payload.userId || "Sistema",
+        ip: payload.ip || "N/A",
+        details: formatLogDetails(log.type, payload),
+        status: status
+      };
+    });
+
+    res.json(logs);
+  } catch (err) {
+    console.error("GET LOGS ERROR:", err);
+    res.status(500).json({ error: "Erro ao buscar logs" });
+  }
+});
+
+// DELETE /api/logs/purge — manual purge of old events (admin only)
+app.delete("/api/logs/purge", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days) || 30, 1), 365);
+    const result = await db.query(
+      "DELETE FROM events WHERE created_at < NOW() - $1::interval",
+      [`${days} days`]
+    );
+    res.json({ ok: true, deleted: result.rowCount, retention_days: days });
+  } catch (err) {
+    console.error("Purge error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+function formatLogDetails(type, payload) {
+  const details = {
+    "USER_LOGIN": `🔐 Login de ${payload.email || ""} - IP: ${payload.ip || "N/A"}`,
+    "USER_LOGOUT": `👋 Logout de ${payload.email || ""}`,
+    "ONBOARDING_START": `▶️ Onboarding iniciado por ${payload.initiated_by || "desconhecido"} para ${payload.employee_name || ""} (${payload.email || ""})`,
+    "ONBOARDING_WEBHOOK_DISPATCHED": `📡 Webhook enviado ao n8n para ${payload.employee_name || ""} via ${payload.webhook_url || "desconhecido"}`,
+    "ONBOARDING_COMPLETE": `✅ Onboarding concluído para ${payload.employee_name || ""} - Executado por ${payload.executed_by || ""}`,
+    "ONBOARDING_ERROR": `❌ Erro no onboarding de ${payload.employee_name}: ${payload.error || "Desconhecido"}`,
+    "USER_CREATE": `👤 Novo usuário criado: ${payload.email || ""}`,
+    "USER_DELETE": `🗑️ Usuário deletado: ${payload.email || payload.id || ""}`,
+    "STOCK_CREATE": `📦 Item de estoque criado: ${payload.item_name || ""} (${payload.quantity || 0})`,
+    "STOCK_UPDATE": `🛠️ Estoque atualizado: ${payload.item_name || payload.id || ""} agora com ${payload.quantity || 0} unidades`
+  };
+
+  return details[type] || `Evento: ${type}`;
+}
+
+// ============================================================
+// INVOICES (local GenialHub module)
+// ============================================================
+
+app.get("/api/invoices", authenticateRequest, async (req, res) => {
+  try {
+    const result = await db.query(
+      "SELECT * FROM invoices ORDER BY COALESCE(received_at, created_at) DESC LIMIT 200"
+    );
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: "Erro ao buscar faturas" });
+  }
+});
+
+app.post("/api/invoices", authenticateRequest, async (req, res) => {
+  const { email_account, message_id, subject, sender, received_at, amount, currency, notes } = req.body;
+  if (!subject || !sender) {
+    return res.status(400).json({ error: "subject e sender são obrigatórios" });
+  }
+  const safeAccount = email_account || "manual";
+  const safeMessageId = message_id || `local-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  try {
+    const result = await db.query(
+      `INSERT INTO invoices (email_account, message_id, subject, sender, received_at, amount, currency, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (email_account, message_id) DO UPDATE SET
+         subject     = EXCLUDED.subject,
+         sender      = EXCLUDED.sender,
+         amount      = COALESCE(EXCLUDED.amount, invoices.amount),
+         notes       = COALESCE(EXCLUDED.notes, invoices.notes),
+         updated_at  = NOW()
+       RETURNING *`,
+      [safeAccount, safeMessageId, subject || null, sender || null,
+       received_at || null, amount || null, currency || "BRL", notes || null]
+    );
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      ["INVOICE_CREATED", JSON.stringify({ subject, sender, amount, email_account })]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error("CREATE INVOICE ERROR:", err);
+    res.status(500).json({ error: "Erro ao registrar fatura" });
+  }
+});
+
+app.patch("/api/invoices/:id", authenticateRequest, async (req, res) => {
+  const { id } = req.params;
+  const { status, amount, notes } = req.body;
+  const validStatuses = ["pending", "approved", "paid", "rejected"];
+  if (status && !validStatuses.includes(status)) {
+    return res.status(400).json({ error: "Status inválido" });
+  }
+  try {
+    const result = await db.query(
+      `UPDATE invoices
+       SET status     = COALESCE($1, status),
+           amount     = COALESCE($2, amount),
+           notes      = COALESCE($3, notes),
+           updated_at = NOW()
+       WHERE id = $4 RETURNING *`,
+      [status || null, amount !== undefined ? amount : null, notes !== undefined ? notes : null, id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Fatura não encontrada" });
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: "Erro ao atualizar fatura" });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GENIAL AGENT PLATFORM — Dispositivos + Checkin
+// ─────────────────────────────────────────────────────────────────────────────
+const AGENT_SECRET = process.env.AGENT_SECRET || "genial-agent-secret";
+const AGENT_LEGACY_SECRET = process.env.AGENT_LEGACY_SECRET || "genial-agent-secret-change-me";
+
+function authenticateAgent(req, res, next) {
+  const token = (req.headers["authorization"] || "").replace("Bearer ", "");
+  if (!token || (token !== AGENT_SECRET && token !== AGENT_LEGACY_SECRET)) {
+    return res.status(401).json({ error: "Agent authentication failed" });
+  }
+  next();
+}
+
+// ── GenialID helpers ──────────────────────────────────────────────────────────
+// 8-char uppercase alphanumeric, no ambiguous chars (0/O, 1/I/L)
+const GENIAL_ID_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+function generateGenialId() {
+  let id = "";
+  for (let i = 0; i < 8; i++) {
+    id += GENIAL_ID_CHARS[Math.floor(Math.random() * GENIAL_ID_CHARS.length)];
+  }
+  return id;
+}
+
+async function serverAssignGenialId(agentId) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const candidate = generateGenialId();
+    try {
+      const result = await db.query(
+        "UPDATE devices SET genial_id = $1 WHERE agent_id = $2 AND genial_id IS NULL RETURNING genial_id",
+        [candidate, agentId]
+      );
+      if (result.rows.length) return candidate;
+      // Another row already has this device with a genial_id — return it
+      const existing = await db.query("SELECT genial_id FROM devices WHERE agent_id = $1", [agentId]);
+      if (existing.rows.length && existing.rows[0].genial_id) return existing.rows[0].genial_id;
+    } catch (err) {
+      if (err.code !== "23505") throw err; // unique constraint — retry
+    }
+  }
+  throw new Error("Unable to generate unique GenialID");
+}
+
+// POST /api/register — initial device registration (minimal payload)
+app.post("/api/register", authenticateAgent, async (req, res) => {
+  try {
+    const d = req.body;
+    const agentId = d.agent_id || d.id;
+    if (!agentId) return res.status(400).json({ error: "agent_id is required" });
+
+    const result = await db.query(
+      `INSERT INTO devices (agent_id, hostname, logged_user, platform, serial_number, status, last_seen_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, 'online', NOW(), NOW(), NOW())
+       ON CONFLICT (agent_id) DO UPDATE SET
+         hostname        = COALESCE($2, devices.hostname),
+         logged_user     = COALESCE($3, devices.logged_user),
+         serial_number   = COALESCE($5, devices.serial_number),
+         status          = 'online',
+         last_seen_at    = NOW(),
+         updated_at      = NOW()
+       RETURNING *`,
+      [agentId, d.hostname || null, d.logged_user || d.user || null, d.platform || "windows", d.serial_number || null]
+    );
+
+    let device = result.rows[0];
+    if (!device.genial_id) {
+      device.genial_id = await serverAssignGenialId(agentId);
+    }
+
+    res.json({ ok: true, device });
+  } catch (err) {
+    console.error("Register error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/agent/resolve-id — look up GenialID by serial number
+app.post("/api/agent/resolve-id", authenticateAgent, async (req, res) => {
+  try {
+    const { serial_number } = req.body;
+    if (!serial_number) return res.status(400).json({ error: "serial_number is required" });
+
+    const result = await db.query(
+      "SELECT genial_id, agent_id FROM devices WHERE serial_number = $1 ORDER BY created_at DESC LIMIT 1",
+      [serial_number]
+    );
+
+    if (!result.rows.length) {
+      return res.json({ found: false, genial_id: null, agent_id: null });
+    }
+
+    res.json({ found: true, genial_id: result.rows[0].genial_id || null, agent_id: result.rows[0].agent_id });
+  } catch (err) {
+    console.error("Resolve-id error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/heartbeat — lightweight presence + telemetry update
+app.post("/api/heartbeat", authenticateAgent, async (req, res) => {
+  try {
+    const { agent_id, cpu_usage_percent, ram_used_mb, uptime_seconds } = req.body;
+    if (!agent_id) return res.status(400).json({ error: "agent_id is required" });
+
+    const result = await db.query(
+      `UPDATE devices SET
+         status            = 'online',
+         last_seen_at      = NOW(),
+         updated_at        = NOW(),
+         cpu_usage_percent = COALESCE($2, cpu_usage_percent),
+         ram_used_mb       = COALESCE($3, ram_used_mb),
+         uptime_seconds    = COALESCE($4, uptime_seconds)
+       WHERE agent_id = $1
+       RETURNING genial_id`,
+      [agent_id, cpu_usage_percent ?? null, ram_used_mb ?? null, uptime_seconds ?? null]
+    );
+
+    if (!result.rows.length) {
+      return res.status(404).json({ error: "Device not found — register first" });
+    }
+
+    res.json({ ok: true, genial_id: result.rows[0].genial_id });
+  } catch (err) {
+    console.error("Heartbeat error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/agent/checkin — agente envia inventário (upsert)
+app.post("/api/agent/checkin", authenticateAgent, async (req, res) => {
+  try {
+    const d = req.body;
+    if (!d.agent_id) return res.status(400).json({ error: "agent_id is required" });
+
+    // Only accept a genial_id from the agent if it matches the expected 8-char format.
+    // Full GUIDs sent by older agent versions are silently discarded so the server
+    // can assign (or preserve) the authoritative value.
+    const agentGenialId = (typeof d.genial_id === "string" && /^[A-Z0-9]{8}$/.test(d.genial_id))
+      ? d.genial_id
+      : null;
+
+    const requestIP = normalizeIP(req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || req.connection?.remoteAddress || null);
+    const reportedPublicIP = normalizeIP(d.ip_public);
+    const effectivePublicIP = !isPrivateOrLocalIP(reportedPublicIP)
+      ? reportedPublicIP
+      : (!isPrivateOrLocalIP(requestIP) ? requestIP : reportedPublicIP);
+
+    const result = await db.query(
+      `INSERT INTO devices (
+         agent_id, genial_id, hostname, os_name, os_version, os_arch,
+         cpu_model, cpu_cores, ram_total_mb, cpu_usage_percent, ram_used_mb,
+         disk_total_gb, disk_free_gb,
+         ip_local, ip_public, mac_address, serial_number, manufacturer,
+         model, domain, logged_user, logged_user_email,
+         rustdesk_id, agent_version, platform, software_json,
+         uptime_seconds,
+         status, last_seen_at, updated_at
+       ) VALUES (
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
+         $27,
+         'online', NOW(), NOW()
+       )
+       ON CONFLICT (agent_id) DO UPDATE SET
+         genial_id=COALESCE($2, devices.genial_id),
+         hostname=$3, os_name=$4, os_version=$5, os_arch=$6,
+         cpu_model=$7, cpu_cores=$8, ram_total_mb=$9,
+         cpu_usage_percent=$10, ram_used_mb=$11,
+         disk_total_gb=$12, disk_free_gb=$13,
+         ip_local=$14, ip_public=$15, mac_address=$16, serial_number=$17, manufacturer=$18,
+         model=$19, domain=$20, logged_user=$21, logged_user_email=$22,
+         rustdesk_id=$23, agent_version=$24, platform=$25, software_json=$26,
+         uptime_seconds=$27,
+         status='online', last_seen_at=NOW(), updated_at=NOW()
+       RETURNING *`,
+      [
+        d.agent_id, agentGenialId, d.hostname, d.os_name, d.os_version, d.os_arch,
+        d.cpu_model, d.cpu_cores, d.ram_total_mb,
+        d.cpu_usage_percent ?? null, d.ram_used_mb ?? null,
+        d.disk_total_gb, d.disk_free_gb,
+        d.ip_local, effectivePublicIP, d.mac_address, d.serial_number, d.manufacturer,
+        d.model, d.domain, d.logged_user, d.logged_user_email,
+        d.rustdesk_id || null, d.agent_version, d.platform || "windows",
+        JSON.stringify(d.software || []),
+        d.uptime_seconds ?? null
+      ]
+    );
+
+    let device = result.rows[0];
+
+    // Server auto-assigns a GenialID if the device doesn't have one yet
+    if (!device.genial_id) {
+      device.genial_id = await serverAssignGenialId(d.agent_id);
+    }
+
+    // Skip logging AGENT_CHECKIN events to avoid flooding the events table
+    // The devices table already tracks last_seen_at for each checkin
+
+    res.json({ ok: true, device });
+  } catch (err) {
+    console.error("Agent checkin error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/devices — lista dispositivos (dashboard)
+app.get("/api/devices", authenticateRequest, async (req, res) => {
+  try {
+    const { status, platform, q, page = 0, per_page = 100 } = req.query;
+    let where = [];
+    let params = [];
+    let idx = 1;
+
+    if (status) { where.push(`status = $${idx++}`); params.push(status); }
+    if (platform) { where.push(`platform = $${idx++}`); params.push(platform); }
+    if (q) { where.push(`(hostname ILIKE $${idx} OR logged_user ILIKE $${idx} OR serial_number ILIKE $${idx})`); params.push(`%${q}%`); idx++; }
+
+    const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const offset = Number(page) * Number(per_page);
+
+    const countResult = await db.query(`SELECT COUNT(*) FROM devices ${whereClause}`, params);
+    const result = await db.query(
+      `SELECT d.*, u.name as unit_name FROM devices d LEFT JOIN units u ON d.unit_id = u.id ${whereClause} ORDER BY d.last_seen_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+      [...params, Number(per_page), offset]
+    );
+
+    const safeDevices = result.rows.map(({ rustdesk_id, ...rest }) => ({ ...rest, has_rustdesk: !!rustdesk_id }));
+    res.json({ devices: safeDevices, total: Number(countResult.rows[0].count) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/devices/stats — estatísticas
+app.get("/api/devices/stats", authenticateRequest, async (req, res) => {
+  try {
+    const stats = await db.query(`
+      SELECT
+        COUNT(*) as total,
+        COUNT(*) FILTER (WHERE status = 'online') as online,
+        COUNT(*) FILTER (WHERE status = 'offline') as offline,
+        COUNT(*) FILTER (WHERE status = 'stale') as stale,
+        COUNT(*) FILTER (WHERE platform = 'windows') as windows,
+        COUNT(*) FILTER (WHERE platform = 'macos') as macos,
+        COUNT(*) FILTER (WHERE platform = 'linux') as linux
+      FROM devices
+    `);
+    res.json(stats.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/devices/:id — detalhes
+app.get("/api/devices/:id", authenticateRequest, async (req, res) => {
+  try {
+    const result = await db.query(
+      "SELECT d.*, u.name as unit_name FROM devices d LEFT JOIN units u ON d.unit_id = u.id WHERE d.id = $1",
+      [req.params.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Dispositivo não encontrado" });
+    const { rustdesk_id, ...safeDevice } = result.rows[0];
+    safeDevice.has_rustdesk = !!rustdesk_id;
+    res.json(safeDevice);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/devices/:id — remover dispositivo
+app.delete("/api/devices/:id", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const result = await db.query("DELETE FROM devices WHERE id = $1 RETURNING id, hostname", [req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ error: "Dispositivo não encontrado" });
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      ["DEVICE_REMOVED", JSON.stringify({ device: result.rows[0], by: req.user.email })]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/devices/mark-stale — marcar offline/stale dispositivos sem checkin recente
+app.post("/api/devices/mark-stale", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const offlineThreshold = "5 minutes";
+    const staleThreshold = "1 hour";
+
+    await db.query(`UPDATE devices SET status = 'offline' WHERE last_seen_at < NOW() - INTERVAL '${offlineThreshold}' AND status = 'online'`);
+    await db.query(`UPDATE devices SET status = 'stale' WHERE last_seen_at < NOW() - INTERVAL '${staleThreshold}' AND status = 'offline'`);
+
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PEOPLE (Pessoas) — Employee/person management
+// ─────────────────────────────────────────────────────────────────────────────
+
+app.get("/api/people", authenticateRequest, async (req, res) => {
+  try {
+    const result = await db.query(
+      `SELECT p.*, d.hostname as device_hostname, d.genial_id as device_genial_id
+       FROM people p LEFT JOIN devices d ON p.device_id = d.id
+       ORDER BY p.name`
+    );
+    res.json(result.rows);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post("/api/people", authenticateRequest, async (req, res) => {
+  try {
+    const { name, email, team, role_name } = req.body;
+    if (!name) return res.status(400).json({ error: "name is required" });
+    const result = await db.query(
+      "INSERT INTO people (name, email, team, role_name) VALUES ($1, $2, $3, $4) RETURNING *",
+      [name, email || null, team || null, role_name || null]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: "Email já cadastrado" });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put("/api/people/:id", authenticateRequest, async (req, res) => {
+  try {
+    const { name, email, team, role_name } = req.body;
+    const result = await db.query(
+      "UPDATE people SET name=$1, email=$2, team=$3, role_name=$4, updated_at=NOW() WHERE id=$5 RETURNING *",
+      [name, email || null, team || null, role_name || null, req.params.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Pessoa não encontrada" });
+    res.json(result.rows[0]);
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: "Email já cadastrado" });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/people/:id", authenticateRequest, async (req, res) => {
+  try {
+    await db.query("UPDATE devices SET person_id = NULL WHERE person_id = $1", [req.params.id]);
+    const result = await db.query("DELETE FROM people WHERE id = $1 RETURNING *", [req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ error: "Pessoa não encontrada" });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.patch("/api/people/:id/device", authenticateRequest, async (req, res) => {
+  try {
+    const { device_id } = req.body;
+    await db.query("UPDATE devices SET person_id = NULL WHERE person_id = $1", [req.params.id]);
+    await db.query("UPDATE people SET device_id = NULL WHERE id = $1", [req.params.id]);
+    if (device_id) {
+      await db.query("UPDATE people SET device_id = NULL WHERE device_id = $1", [device_id]);
+      await db.query("UPDATE devices SET person_id = NULL WHERE id = $1", [device_id]);
+      await db.query("UPDATE people SET device_id = $1, updated_at = NOW() WHERE id = $2", [device_id, req.params.id]);
+      await db.query("UPDATE devices SET person_id = $1 WHERE id = $2", [req.params.id, device_id]);
+    }
+    const result = await db.query(
+      `SELECT p.*, d.hostname as device_hostname, d.genial_id as device_genial_id
+       FROM people p LEFT JOIN devices d ON p.device_id = d.id WHERE p.id = $1`,
+      [req.params.id]
+    );
+    res.json(result.rows[0]);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// UNITS (Unidades) — Locations / organization units
+// ─────────────────────────────────────────────────────────────────────────────
+
+app.get("/api/units", authenticateRequest, async (req, res) => {
+  try {
+    const result = await db.query(
+      "SELECT u.*, (SELECT COUNT(*) FROM devices d WHERE d.unit_id = u.id) as device_count FROM units u ORDER BY u.name"
+    );
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/units", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const { name, location, notes } = req.body;
+    if (!name || !name.trim()) return res.status(400).json({ error: "Nome da unidade é obrigatório" });
+    const result = await db.query(
+      "INSERT INTO units (name, location, notes) VALUES ($1, $2, $3) RETURNING *",
+      [name.trim(), location || null, notes || null]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ error: "Unidade já existe com este nome" });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put("/api/units/:id", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const { name, location, notes } = req.body;
+    const result = await db.query(
+      "UPDATE units SET name=COALESCE($1, name), location=$2, notes=$3, updated_at=NOW() WHERE id=$4 RETURNING *",
+      [name?.trim() || null, location || null, notes || null, req.params.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Unidade não encontrada" });
+    res.json(result.rows[0]);
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ error: "Nome já em uso" });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/units/:id", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const result = await db.query("DELETE FROM units WHERE id=$1 RETURNING *", [req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ error: "Unidade não encontrada" });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch("/api/devices/:id/unit", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const { unit_id } = req.body;
+    const result = await db.query(
+      "UPDATE devices SET unit_id=$1, updated_at=NOW() WHERE id=$2 RETURNING id, hostname, unit_id",
+      [unit_id || null, req.params.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Dispositivo não encontrado" });
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REMOTE ACCESS SESSIONS — Backend-controlled RustDesk links
+// ─────────────────────────────────────────────────────────────────────────────
+app.post("/api/remote-session", authenticateRequest, async (req, res) => {
+  try {
+    const { device_id } = req.body;
+    if (!device_id) return res.status(400).json({ error: "device_id é obrigatório" });
+
+    const deviceResult = await db.query("SELECT * FROM devices WHERE id = $1", [device_id]);
+    if (!deviceResult.rows.length) {
+      return res.status(404).json({ error: "Dispositivo não encontrado" });
+    }
+    const device = deviceResult.rows[0];
+
+    if (device.remote_enabled === false) {
+      return res.status(403).json({ error: "Acesso remoto desabilitado para este dispositivo" });
+    }
+
+    if (device.status !== "online") {
+      return res.status(400).json({ error: "Dispositivo offline — acesso remoto indisponível" });
+    }
+
+    if (!device.rustdesk_id) {
+      return res.status(409).json({
+        error: "RustDesk não configurado neste dispositivo ainda. Aguarde o próximo check-in do Agent.",
+      });
+    }
+
+    const ip = getClientIP(req);
+    const rustdeskUrl = buildRustDeskUrl(device.rustdesk_id);
+
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      ["REMOTE_SESSION_START", JSON.stringify({
+        device_id: device.id,
+        hostname: device.hostname,
+        genial_id: device.genial_id,
+        user_id: req.user.id,
+        user_email: req.user.email,
+        ip,
+        provider: "rustdesk",
+        target_url: rustdeskUrl
+      })]
+    );
+
+    res.json({
+      session_id: null,
+      connection_url: rustdeskUrl,
+      device_hostname: device.hostname,
+      provider: "rustdesk",
+    });
+  } catch (err) {
+    console.error("Remote session error:", err);
+    res.status(500).json({ error: "Erro ao iniciar sessão remota" });
+  }
+});
+
+app.get("/api/remote-sessions", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    res.json({ sessions: [] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch("/api/devices/:id/remote", authenticateRequest, requireRole("admin"), async (req, res) => {
+  try {
+    const { enabled } = req.body;
+    const result = await db.query(
+      "UPDATE devices SET remote_enabled = $1, updated_at = NOW() WHERE id = $2 RETURNING id, hostname, remote_enabled",
+      [enabled !== false, req.params.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Dispositivo não encontrado" });
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const PORT = process.env.API_PORT || 3000;
+
+// Deploy endpoints — serve agent binary and install script
+app.get("/deploy/genial-agent.exe", (req, res) => {
+  const deployPaths = [
+    path.join(__dirname, "..", "genial-agent", "genial-agent.exe"),
+    path.join(__dirname, "deploy", "genial-agent.exe"),
+    path.join(__dirname, "..", "deploy", "genial-agent.exe"),
+  ];
+  for (const p of deployPaths) {
+    if (fs.existsSync(p)) {
+      return res.download(p, "genial-agent.exe");
+    }
+  }
+  res.status(404).json({ error: "Agent binary not found on server" });
+});
+
+app.get("/deploy/genial-agent.ps1", (req, res) => {
+  const scriptPaths = [
+    path.join(__dirname, "..", "genial-agent", "deploy-agent.ps1"),
+    path.join(__dirname, "deploy", "deploy-agent.ps1"),
+  ];
+  for (const p of scriptPaths) {
+    if (fs.existsSync(p)) {
+      return res.type("text/plain").sendFile(p);
+    }
+  }
+  res.status(404).json({ error: "Deploy script not found" });
+});
+
+app.get("/deploy/enable-rustdesk-access.ps1", (req, res) => {
+  const scriptPaths = [
+    path.join(__dirname, "deploy", "enable-rustdesk-access.ps1"),
+    path.join(__dirname, "..", "deploy", "enable-rustdesk-access.ps1"),
+  ];
+  for (const p of scriptPaths) {
+    if (fs.existsSync(p)) {
+      return res.type("text/plain").sendFile(p);
+    }
+  }
+  res.status(404).json({ error: "RustDesk bootstrap script not found" });
+});
+
+app.get("/deploy/deploy-agent.ps1", (req, res) => {
+  const scriptPaths = [
+    path.join(__dirname, "..", "genial-agent", "deploy-agent.ps1"),
+    path.join(__dirname, "deploy", "deploy-agent.ps1"),
+  ];
+  for (const p of scriptPaths) {
+    if (fs.existsSync(p)) {
+      return res.type("text/plain").sendFile(p);
+    }
+  }
+  res.status(404).json({ error: "Deploy script not found" });
+});
+
+app.get("/deploy/GenialAgent-Setup.msi", (req, res) => {
+  const installerPaths = [
+    path.join(__dirname, "deploy", "GenialAgent-Setup.msi"),
+    path.join(__dirname, "..", "deploy", "GenialAgent-Setup.msi"),
+    path.join(__dirname, "..", "genial-agent", "installer", "GenialAgent-Setup.msi"),
+  ];
+  for (const p of installerPaths) {
+    if (fs.existsSync(p)) {
+      return res.download(p, "GenialAgent-Setup.msi");
+    }
+  }
+  res.status(404).json({ error: "MSI installer not found on server" });
+});
+
+app.get("*", (req, res) => {
+  const filePath = path.join(staticPath, "index.html");
+  res.sendFile(filePath);
+});
+
+// ── Event log cleanup: purge events older than 30 days ──────────────────
+async function purgeOldEvents() {
+  try {
+    const result = await db.query(
+      "DELETE FROM events WHERE created_at < NOW() - INTERVAL '30 days'"
+    );
+    if (result.rowCount > 0) {
+      console.log(`🧹 Purged ${result.rowCount} events older than 30 days`);
+    }
+  } catch (err) {
+    console.error("Event purge error:", err);
+  }
+}
+
+assertDatabaseReady()
+  .then(() => ensureBootstrapUser())
+  .then(() => purgeOldEvents())
+  .then(() => {
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`🚀 API running on port ${PORT}`);
+      setInterval(purgeOldEvents, 24 * 60 * 60 * 1000);
+    });
+  })
+  .catch(err => {
+    console.error("DB READY ERROR:", err);
+    process.exit(1);
+  });
+
+async function logEvent(type, payload) {
+  try {
+    await db.query(
+      "INSERT INTO events (type, payload) VALUES ($1, $2)",
+      [type, JSON.stringify(payload)]
+    );
+  } catch (err) {
+    console.error("Error logging event:", err);
+  }
+}

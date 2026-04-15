@@ -1,0 +1,196 @@
+﻿@echo off
+REM =====================================================
+REM Corrigir instalacao do Genial Agent
+REM Copia DLLs faltando para Program Files
+REM =====================================================
+
+title Genial Agent - Corrigir Instalacao
+
+REM Verificar Admin
+net session >nul 2>&1
+if %errorLevel% NEQ 0 (
+    echo.
+    echo ERRO: Execute como Administrador!
+    echo.
+    pause
+    exit /b 1
+)
+
+cls
+echo.
+echo =====================================================
+echo  Genial Agent - Corrigir Instalacao
+echo =====================================================
+echo.
+echo Este script vai:
+echo   - Verificar quais DLLs estao faltando
+echo   - Copiar DLLs de publish\app\ para C:\Program Files\GenialID\
+echo   - Verificar integridade apos copia
+echo.
+pause
+
+cd /d "%~dp0"
+
+echo.
+echo [1/4] Verificando origem dos arquivos...
+echo.
+
+if not exist "publish\app\App1.exe" (
+    echo ERRO: publish\app\App1.exe nao encontrado!
+    echo.
+    echo Execute build.cmd primeiro para compilar o projeto.
+    echo.
+    pause
+    exit /b 1
+)
+
+echo   [OK] Arquivos encontrados em: %CD%\publish\app\
+echo.
+
+echo [2/4] Verificando destino...
+echo.
+
+if not exist "C:\Program Files\GenialID" (
+    echo ERRO: C:\Program Files\GenialID\ nao existe!
+    echo.
+    echo Execute install.cmd primeiro.
+    echo.
+    pause
+    exit /b 1
+)
+
+echo   [OK] Destino: C:\Program Files\GenialID\
+echo.
+
+echo [3/4] Identificando DLLs faltando...
+echo.
+
+set "MISSING_COUNT=0"
+
+REM Verificar DLLs criticas
+if not exist "C:\Program Files\GenialID\Microsoft.UI.Xaml.dll" (
+    echo   [FALTA] Microsoft.UI.Xaml.dll
+    set /a MISSING_COUNT+=1
+)
+
+if not exist "C:\Program Files\GenialID\WinRT.Runtime.dll" (
+    echo   [FALTA] WinRT.Runtime.dll
+    set /a MISSING_COUNT+=1
+)
+
+if not exist "C:\Program Files\GenialID\Microsoft.Windows.SDK.NET.dll" (
+    echo   [FALTA] Microsoft.Windows.SDK.NET.dll
+    set /a MISSING_COUNT+=1
+)
+
+if not exist "C:\Program Files\GenialID\App1.dll" (
+    echo   [FALTA] App1.dll
+    set /a MISSING_COUNT+=1
+)
+
+if %MISSING_COUNT% EQU 0 (
+    echo   [INFO] Nenhuma DLL faltando!
+    echo.
+    echo   Todos os arquivos principais estao presentes.
+    echo   Se o app ainda nao abre, o problema e outro.
+    echo.
+    pause
+    exit /b 0
+)
+
+echo.
+echo   Total de DLLs faltando: %MISSING_COUNT%
+echo.
+
+echo [4/4] Copiando TODOS os arquivos...
+echo.
+
+echo   Encerrando processos App1...
+taskkill /F /IM App1.exe 2>nul
+
+echo   Copiando arquivos (incluindo subdiretorios)...
+xcopy /E /I /Y /Q "publish\app\*" "C:\Program Files\GenialID\" >nul 2>&1
+
+if %errorLevel% NEQ 0 (
+    echo   [AVISO] xcopy retornou erro: %errorLevel%
+    echo   Tentando metodo alternativo (robocopy)...
+    
+    robocopy "publish\app" "C:\Program Files\GenialID" /E /NFL /NDL /NJH /NJS /nc /ns /np
+    
+    if %errorLevel% GEQ 8 (
+        echo   [ERRO] Falha ao copiar arquivos!
+        pause
+        exit /b 1
+    )
+)
+
+echo   [OK] Arquivos copiados
+echo.
+
+REM Verificar novamente
+echo Verificando integridade...
+echo.
+
+set "STILL_MISSING=0"
+
+if not exist "C:\Program Files\GenialID\Microsoft.UI.Xaml.dll" (
+    echo   [ERRO] Microsoft.UI.Xaml.dll AINDA faltando!
+    set /a STILL_MISSING+=1
+) else (
+    echo   [OK] Microsoft.UI.Xaml.dll
+)
+
+if not exist "C:\Program Files\GenialID\WinRT.Runtime.dll" (
+    echo   [ERRO] WinRT.Runtime.dll AINDA faltando!
+    set /a STILL_MISSING+=1
+) else (
+    echo   [OK] WinRT.Runtime.dll
+)
+
+if not exist "C:\Program Files\GenialID\App1.dll" (
+    echo   [ERRO] App1.dll AINDA faltando!
+    set /a STILL_MISSING+=1
+) else (
+    echo   [OK] App1.dll
+)
+
+if not exist "C:\Program Files\GenialID\App1.exe" (
+    echo   [ERRO] App1.exe AINDA faltando!
+    set /a STILL_MISSING+=1
+) else (
+    echo   [OK] App1.exe
+)
+
+echo.
+echo =====================================================
+
+if %STILL_MISSING% EQU 0 (
+    echo  Correcao Concluida com Sucesso!
+    echo =====================================================
+    echo.
+    echo [OK] Todas as DLLs foram copiadas!
+    echo.
+    echo Teste agora:
+    echo   "C:\Program Files\GenialID\App1.exe"
+    echo.
+    
+    set /p RUN="Deseja executar o app agora? (S/N): "
+    if /i "%RUN%"=="S" (
+        start "" "C:\Program Files\GenialID\App1.exe"
+    )
+) else (
+    echo  Erro na Correcao
+    echo =====================================================
+    echo.
+    echo [ERRO] %STILL_MISSING% arquivo(s) ainda faltando!
+    echo.
+    echo PROBLEMA: As DLLs nao estao em publish\app\
+    echo.
+    echo SOLUCAO: Recompile o projeto CORRETAMENTE:
+    echo   1. dotnet clean
+    echo   2. dotnet publish -c Release -p:Platform=x64 -o publish\app --self-contained false
+    echo   3. Execute este script novamente
+    echo.
+)
+
+pause

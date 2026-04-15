@@ -1,0 +1,73 @@
+﻿@echo off
+setlocal
+title Genial Agent - Instalar
+
+REM --- Verificar Admin ---
+net session >nul 2>&1
+if %errorLevel% NEQ 0 (
+    echo [ERRO] Execute como Administrador.
+    pause & exit /b 1
+)
+
+cd /d "%~dp0"
+
+set "APP_DIR=C:\Program Files\GenialID"
+set "DATA_DIR=C:\ProgramData\GenialAgent"
+
+echo.
+echo ========================================
+echo  Genial Agent - Instalador
+echo ========================================
+echo.
+echo  App:    %APP_DIR%
+echo  Config: %DATA_DIR%
+echo.
+
+REM --- Verificar arquivos ---
+if not exist "bin\App1.exe" (
+    echo [ERRO] bin\App1.exe nao encontrado.
+    echo Execute build.cmd primeiro.
+    pause & exit /b 1
+)
+
+REM --- Encerrar se rodando ---
+taskkill /F /IM App1.exe >nul 2>&1
+
+REM --- Criar diretorios ---
+echo [1/4] Criando diretorios...
+if not exist "%APP_DIR%" mkdir "%APP_DIR%"
+if not exist "%DATA_DIR%" mkdir "%DATA_DIR%"
+
+REM --- Copiar executavel e DLLs ---
+echo [2/4] Copiando aplicativo...
+xcopy /E /I /Y /Q "bin\*" "%APP_DIR%\" >nul
+
+REM --- Copiar config.toml ---
+echo [3/4] Instalando configuracao...
+if not exist "%DATA_DIR%\config.toml" (
+    copy /Y "config.toml" "%DATA_DIR%\config.toml" >nul
+    echo   [OK] config.toml instalado
+) else (
+    echo   [OK] config.toml ja existe (mantido)
+)
+
+REM --- Criar atalho no Menu Iniciar ---
+echo [4/4] Criando atalho...
+set "SHORTCUT_DIR=%ProgramData%\Microsoft\Windows\Start Menu\Programs"
+powershell -Command "$s=(New-Object -COM WScript.Shell).CreateShortcut('%SHORTCUT_DIR%\Genial Agent.lnk');$s.TargetPath='%APP_DIR%\App1.exe';$s.WorkingDirectory='%APP_DIR%';$s.Description='Genial Agent';$s.Save()" 2>nul
+
+echo.
+echo ========================================
+echo  Instalacao concluida!
+echo ========================================
+echo.
+echo  Executavel: %APP_DIR%\App1.exe
+echo  Config:     %DATA_DIR%\config.toml
+echo  Atalho:     Menu Iniciar ^> Genial Agent
+echo.
+
+set /p RUN="Executar agora? (S/N): "
+if /i "%RUN%"=="S" start "" "%APP_DIR%\App1.exe"
+
+echo.
+pause

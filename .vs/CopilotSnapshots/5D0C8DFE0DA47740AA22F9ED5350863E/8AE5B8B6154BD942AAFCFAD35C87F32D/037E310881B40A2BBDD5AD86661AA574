@@ -1,0 +1,270 @@
+﻿# ─────────────────────────────────────────────────────────────
+# Genial Agent — Script de Deploy Remoto (PowerShell)
+#
+# Uso:
+#   Executar como Administrador em cada máquina:
+#   irm https://SEU-SERVIDOR/deploy/genial-agent.ps1 | iex
+#
+#   Ou via GPO / SCCM / PDQ Deploy:
+#   powershell -ExecutionPolicy Bypass -File deploy-agent.ps1
+# ─────────────────────────────────────────────────────────────
+
+param(
+    [string]$ServerUrl = "http://187.127.0.48:3000",
+    [string]$AgentSecret = "genial-agent-secret",
+    [string]$DashboardUrl = "https://187.127.0.48",
+    [string]$RustDeskRelay = "187.127.0.48",
+    [string]$RustDeskKey = "k8wYuqnmbOrPIOgTSF+FYbU+FqGt8Hqhhfyix8qN4HY=",
+    [string]$RustDeskDownloadUrl = "https://github.com/rustdesk/rustdesk/releases/download/1.3.9/rustdesk-1.3.9-x86_64.exe",
+    [switch]$Uninstall
+)
+
+$ErrorActionPreference = "Stop"
+$AgentName = "GenialAgent"
+$InstallDir = "$env:ProgramFiles\GenialAgent"
+$ConfigDir = "$env:ProgramData\GenialAgent"
+$ExeName = "genial-agent.exe"
+$ServiceName = "GenialAgent"
+$DesktopShortcutPath = "$env:Public\Desktop\Genial Agent.lnk"
+$StartupDir = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"
+$StartupAgentShortcutPath = "$StartupDir\Genial Agent.lnk"
+$StartupDashboardShortcutPath = "$StartupDir\GenialHUB Painel.lnk"
+
+function New-AppShortcut {
+    param(
+        [string]$ShortcutPath,
+        [string]$TargetPath,
+        [string]$Arguments = "",
+        [string]$WorkingDirectory = "",
+        [string]$IconLocation = ""
+    )
+
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($ShortcutPath)
+    $shortcut.TargetPath = $TargetPath
+    if ($Arguments) { $shortcut.Arguments = $Arguments }
+    if ($WorkingDirectory) { $shortcut.WorkingDirectory = $WorkingDirectory }
+    if ($IconLocation) { $shortcut.IconLocation = $IconLocation }
+    $shortcut.Save()
+}
+
+function Ensure-RustDeskSilent {
+    param(
+        [string]$InstallerUrl
+    )
+
+    $possiblePaths = @(
+        "$env:ProgramFiles\RustDesk\rustdesk.exe",
+        "$env:ProgramFiles(x86)\RustDesk\rustdesk.exe",
+        "$env:LOCALAPPDATA\RustDesk\rustdesk.exe"
+    )
+
+    $existingExe = $possiblePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($existingExe) {
+        Write-Host "   ✅ RustDesk já instalado: $existingExe" -ForegroundColor Green
+        return
+    }
+
+    $tmpInstaller = Join-Path $env:TEMP "rustdesk-installer.exe"
+    try {
+        Write-Host "🧩 Instalando RustDesk silenciosamente..." -ForegroundColor Gray
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        (New-Object System.Net.WebClient).DownloadFile($InstallerUrl, $tmpInstaller)
+        $proc = Start-Process -FilePath $tmpInstaller -ArgumentList "--silent-install" -Wait -PassThru
+        if ($proc.ExitCode -ne 0) {
+            throw "Instalador do RustDesk retornou código $($proc.ExitCode)"
+        }
+        Write-Host "   ✅ RustDesk instalado em modo silencioso" -ForegroundColor Green
+    } catch {
+        Write-Host "   ⚠️  Falha na instalação silenciosa do RustDesk: $($_.Exception.Message)" -ForegroundColor Yellow
+    } finally {
+        Remove-Item -Path $tmpInstaller -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Write-Host "╔══════════════════════════════════════════╗" -ForegroundColor Cyan
+Write-Host "║       Genial Agent Deploy Script         ║" -ForegroundColor Cyan
+Write-Host "╚══════════════════════════════════════════╝" -ForegroundColor Cyan
+Write-Host ""
+
+# Check admin
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    Write-Host "❌ Execute como Administrador!" -ForegroundColor Red
+    exit 1
+}
+
+if ($Uninstall) {
+    Write-Host "🗑️  Removendo Genial Agent..." -ForegroundColor Yellow
+    Stop-Service $ServiceName -ErrorAction SilentlyContinue
+    sc.exe delete $ServiceName 2>$null
+    Remove-Item -Path $DesktopShortcutPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $StartupAgentShortcutPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $StartupDashboardShortcutPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $InstallDir -ErrorAction SilentlyContinue
+    Write-Host "✅ Genial Agent removido" -ForegroundColor Green
+    exit 0
+}
+
+# 1) Create directories
+Write-Host "📁 Criando diretórios..." -ForegroundColor Gray
+New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+New-Item -ItemType Directory -Path $ConfigDir -Force | Out-Null
+
+# 2) Download agent binary
+$AgentUrl = "$ServerUrl/deploy/genial-agent.exe"
+$ExePath = "$InstallDir\$ExeName"
+
+Write-Host "⬇️  Baixando agente de $AgentUrl..." -ForegroundColor Gray
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $wc = New-Object System.Net.WebClient
+    $wc.DownloadFile($AgentUrl, $ExePath)
+    Write-Host "   ✅ Download completo: $ExePath" -ForegroundColor Green
+} catch {
+    # Fallback: check if exe is in same directory as script
+    $localExe = Join-Path $PSScriptRoot $ExeName
+    if (Test-Path $localExe) {
+        Copy-Item $localExe $ExePath -Force
+        Write-Host "   ✅ Copiado de: $localExe" -ForegroundColor Green
+    } else {
+        Write-Host "   ❌ Falha ao baixar e exe local não encontrado" -ForegroundColor Red
+        Write-Host "   Coloque genial-agent.exe na mesma pasta do script" -ForegroundColor Yellow
+        exit 1
+    }
+}
+
+# 3) Write config.toml
+$ConfigPath = "$ConfigDir\config.toml"
+Write-Host "⚙️  Configurando agente..." -ForegroundColor Gray
+
+$configContent = @"
+# Genial Agent Configuration - Auto-generated by deploy script
+[server]
+url = "$ServerUrl"
+agent_secret = "$AgentSecret"
+
+[agent]
+checkin_interval = 60
+collect_software = true
+
+[rustdesk]
+relay_server = "$RustDeskRelay"
+public_key = "$RustDeskKey"
+download_url = "$RustDeskDownloadUrl"
+auto_install = true
+"@
+
+Set-Content -Path $ConfigPath -Value $configContent -Encoding UTF8
+Write-Host "   ✅ Config salvo em $ConfigPath" -ForegroundColor Green
+
+# Save install script for future uninstall/update
+try {
+    $scriptSource = $MyInvocation.MyCommand.Path
+    if ($scriptSource -and (Test-Path $scriptSource)) {
+        Copy-Item -Path $scriptSource -Destination "$InstallDir\deploy-agent.ps1" -Force
+    }
+} catch {
+    # Non-fatal
+}
+
+# 4) Stop existing service/process
+Write-Host "🔄 Parando instância anterior..." -ForegroundColor Gray
+Stop-Service $ServiceName -ErrorAction SilentlyContinue
+Stop-Process -Name "genial-agent" -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
+
+# 5) Install as service
+Write-Host "🔧 Instalando serviço..." -ForegroundColor Gray
+sc.exe delete $ServiceName 2>$null | Out-Null
+Start-Sleep 1
+
+$binPath = "`"$ExePath`" --service"
+sc.exe create $ServiceName binPath= $binPath start= auto DisplayName= "Genial Agent" | Out-Null
+sc.exe description $ServiceName "Genial Agent - Inventário automático e acesso remoto GenialHub" | Out-Null
+sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/120000/restart/300000 | Out-Null
+
+# 6) Start service
+Write-Host "🚀 Iniciando serviço..." -ForegroundColor Gray
+Start-Service $ServiceName
+
+# 6.0) Ensure RustDesk is present (silent install)
+Ensure-RustDeskSilent -InstallerUrl $RustDeskDownloadUrl
+
+# 6.1) Shortcuts and startup entries for easy access + auto-open with Windows login
+Write-Host "🔗 Criando atalhos (Desktop + Inicialização)..." -ForegroundColor Gray
+New-Item -ItemType Directory -Path $StartupDir -Force | Out-Null
+
+New-AppShortcut -ShortcutPath $DesktopShortcutPath -TargetPath $ExePath -WorkingDirectory $InstallDir -IconLocation "$ExePath,0"
+New-AppShortcut -ShortcutPath $StartupAgentShortcutPath -TargetPath $ExePath -WorkingDirectory $InstallDir -IconLocation "$ExePath,0"
+New-AppShortcut -ShortcutPath $StartupDashboardShortcutPath -TargetPath "explorer.exe" -Arguments $DashboardUrl -IconLocation "$ExePath,0"
+
+# 6.2) Start interactive apps now (Agent tray + dashboard)
+if (-not (Get-Process -Name "genial-agent" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $ExePath })) {
+    Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir | Out-Null
+}
+Start-Process -FilePath "explorer.exe" -ArgumentList $DashboardUrl | Out-Null
+
+Start-Sleep -Seconds 3
+$svc = Get-Service $ServiceName -ErrorAction SilentlyContinue
+
+# 7) Resolve GenialID from server and persist locally
+#    The server assigns the authoritative 8-char GenialID on first check-in.
+#    We query /api/agent/resolve-id by serial number so the ID is available
+#    immediately after deploy without waiting for the next check-in cycle.
+$GenialID = $null
+$GenialIdFile = "$ConfigDir\genial-id.txt"
+
+# Read cached ID first (agent may have already written it)
+if (Test-Path $GenialIdFile) {
+    $cached = (Get-Content $GenialIdFile -ErrorAction SilentlyContinue).Trim()
+    if ($cached -match '^[A-Z0-9]{8}$') { $GenialID = $cached }
+}
+
+if (-not $GenialID) {
+    Write-Host "🔑 Consultando GenialID no servidor..." -ForegroundColor Gray
+    try {
+        $biosInfo = Get-WmiObject -Class Win32_BIOS -ErrorAction SilentlyContinue
+        $serial = if ($biosInfo) { $biosInfo.SerialNumber.Trim() } else { "" }
+
+        if ($serial) {
+            $resolveBody = ConvertTo-Json @{ serial_number = $serial }
+            $resolveResp = Invoke-RestMethod `
+                -Uri "$ServerUrl/api/agent/resolve-id" `
+                -Method POST `
+                -Body $resolveBody `
+                -ContentType "application/json" `
+                -Headers @{ Authorization = "Bearer $AgentSecret" } `
+                -TimeoutSec 10
+
+            if ($resolveResp.found -and $resolveResp.genial_id -and ($resolveResp.genial_id -match '^[A-Z0-9]{8}$')) {
+                $GenialID = $resolveResp.genial_id
+                Set-Content -Path $GenialIdFile -Value $GenialID -Encoding UTF8
+                Write-Host "   ✅ GenialID resolvido: $GenialID" -ForegroundColor Green
+            }
+        }
+    } catch {
+        Write-Host "   ℹ️  GenialID será exibido após o primeiro check-in do agente" -ForegroundColor Gray
+    }
+}
+
+if ($svc.Status -eq "Running") {
+    Write-Host ""
+    Write-Host "╔══════════════════════════════════════════╗" -ForegroundColor Green
+    Write-Host "║   ✅  Genial Agent instalado e rodando!  ║" -ForegroundColor Green
+    Write-Host "╚══════════════════════════════════════════╝" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "  Diretório: $InstallDir" -ForegroundColor Gray
+    Write-Host "  Config:    $ConfigPath" -ForegroundColor Gray
+    Write-Host "  Servidor:  $ServerUrl" -ForegroundColor Gray
+    Write-Host "  Serviço:   $ServiceName (auto-start)" -ForegroundColor Gray
+    Write-Host "  Atalho:    $DesktopShortcutPath" -ForegroundColor Gray
+    Write-Host "  Startup:   Agent + Painel GenialHUB" -ForegroundColor Gray
+    if ($GenialID) {
+        Write-Host ""
+        Write-Host "  🪪 GenialID: $GenialID" -ForegroundColor Cyan
+    }
+} else {
+    Write-Host "⚠️  Serviço instalado mas status: $($svc.Status)" -ForegroundColor Yellow
+    Write-Host "   Verifique os logs em Event Viewer > Application" -ForegroundColor Yellow
+}

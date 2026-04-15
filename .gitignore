@@ -1,0 +1,27 @@
+# Ignore build results
+bin/
+obj/
+
+# User-specific files
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# VS Code
+.vscode/
+
+# Publish/deploy
+publish/
+deploy/release/bin/
+deploy/release/app/
+
+# Logs
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Sensitive config (ajuste conforme necessário)
+config/config.toml

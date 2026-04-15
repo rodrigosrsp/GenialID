@@ -1,0 +1,108 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>App1</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x86;x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
+    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\SplashScreen.scale-200.png" />
+    <Content Include="Assets\LockScreenLogo.scale-200.png" />
+    <Content Include="Assets\Square150x150Logo.scale-200.png" />
+    <Content Include="Assets\Square44x44Logo.scale-200.png" />
+    <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
+    <Content Include="Assets\StoreLogo.png" />
+    <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <!--
+    Defining the "Msix" ProjectCapability here allows the Single-project MSIX Packaging
+    Tools extension to be activated for this project even if the Windows App SDK Nuget
+    package has not yet been restored.
+  -->
+  <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
+    <ProjectCapability Include="Msix" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.1721" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260317003" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\COMMIT_EDITMSG" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\config" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\description" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\HEAD" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\applypatch-msg.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\commit-msg.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\fsmonitor-watchman.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\post-update.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\pre-applypatch.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\pre-commit.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\pre-merge-commit.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\pre-push.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\pre-rebase.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\pre-receive.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\prepare-commit-msg.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\push-to-checkout.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\sendemail-validate.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\hooks\update.sample" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\index" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\info\exclude" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\logs\HEAD" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\logs\refs\heads\main" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\logs\refs\remotes\origin\HEAD" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\logs\refs\remotes\origin\main" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\16\d9cbb46b2069aa9b6d5eaa2cb700342a90c802" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\23\349ace89059b428b5082a733ab9a9218536120" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\35\481fca772a9b05d1c6b2a67f59c56c4592ab01" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\39\0bd7a1cea6ea0c5c79514323a5abcbe3df47ac" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\48\9e6905dc140f96c6695dcc0129a3aa70dccd7c" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\4a\04f65fb67ad2ceb5b0a4ae90290f23141c21a0" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\5e\fbeb8678908b84ec2d718750367c6369344bec" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\91\ace70b29531d0259588bcfa4d8b8ef51484a34" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\ba\98483f20790743d95eedf8fb7b0b3a6f5a3723" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\f9\ce28239b6fb4450d270137fef04198eb466731" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\pack\pack-2ac93023c59f7bb07098fb12dcde18121ebdbf42.idx" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\pack\pack-2ac93023c59f7bb07098fb12dcde18121ebdbf42.pack" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\pack\pack-2ac93023c59f7bb07098fb12dcde18121ebdbf42.rev" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\packed-refs" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\refs\heads\main" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\refs\remotes\origin\HEAD" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.git\refs\remotes\origin\main" />
+    <None Include="GenialHUB\GenialHub-ServiceDesk\.vs\slnx.sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="GenialHUB\GenialHub-ServiceDesk\.git\objects\info\" />
+    <Folder Include="GenialHUB\GenialHub-ServiceDesk\.git\refs\tags\" />
+  </ItemGroup>
+
+  <!--
+    Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution
+    Explorer "Package and Publish" context menu entry to be enabled for this project even if
+    the Windows App SDK Nuget package has not yet been restored.
+  -->
+  <PropertyGroup Condition="'$(DisableHasPackageAndPublishMenuAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
+    <HasPackageAndPublishMenu>true</HasPackageAndPublishMenu>
+  </PropertyGroup>
+
+  <!-- Publish Properties -->
+  <PropertyGroup>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
+    <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
+    <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
+    <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">True</PublishTrimmed>
+  </PropertyGroup>
+</Project>

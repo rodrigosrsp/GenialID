@@ -1,0 +1,262 @@
+﻿# 🐛 Debug - OAuth UserID
+
+## ✅ Melhorias Aplicadas
+
+### 1️⃣ **Fallback Triplo para UserID**
+
+O aplicativo agora captura o `user_id` em **3 níveis**:
+
+```
+Nível 1: Query String do Callback
+   ↓ (se falhar)
+Nível 2: Decodificar JWT (payload.user_id)
+   ↓ (se falhar)
+Nível 3: Decodificar JWT (payload.id)
+```
+
+### 2️⃣ **Logs de Debug**
+
+Adicionados logs na Timeline de Eventos:
+- ✅ "UserID capturado: xxx" (sucesso)
+- ⚠️ "AVISO: UserID não foi recebido do servidor" (alerta)
+
+### 3️⃣ **Validação Visual**
+
+A UI agora mostra:
+- Card **UserID** com o valor capturado
+- Status OAuth com preview do UserID (primeiros 8 chars)
+- Eventos na timeline indicando se capturou ou não
+
+---
+
+## 🧪 Como Testar
+
+### Passo 1: Recompilar
+```cmd
+# IMPORTANTE: Recompile para usar porta 8765
+cd C:\Users\Acer\source\repos\App1
+BUILD-AUTO.bat
+```
+
+### Passo 2: Executar e Fazer Login
+1. Aplicativo abre automaticamente
+2. Clique em "Entrar com Google"
+3. Faça login no navegador
+
+### Passo 3: Verificar Callback
+O callback deve vir em:
+```
+http://localhost:8765/callback?token=...&user_id=...&user=...
+```
+
+✅ **Porta 8765** (não mais 47821)
+
+### Passo 4: Verificar UI
+
+Após login bem-sucedido, verifique:
+
+1. **Card UserID** (à direita):
+   ```
+   UserID
+   2e437a64-9871-442b-bb48-4d620e45c20b ✅
+   ```
+
+2. **Chip de Status OAuth** (topo):
+   ```
+   🔐 Autenticado (User: 2e437a64...) ✅
+   ```
+
+3. **Timeline de Eventos** (abaixo):
+   ```
+   ✓ 17:28:47  UserID capturado: 2e437a64-9871-442b-bb48-4d620e45c20b
+   ✓ 17:28:47  Login concluído: rodrigo.soares@genialcare.com.br
+   ```
+
+---
+
+## 🔍 Decodificação do JWT
+
+Seu token:
+```
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjJlNDM3YTY0LTk4NzEtNDQyYi1iYjQ4LTRkNjIwZTQ1YzIwYiIsInVzZXJfaWQiOiIyZTQzN2E2NC05ODcxLTQ0MmItYmI0OC00ZDYyMGU0NWMyMGIiLCJlbWFpbCI6InJvZHJpZ28uc29hcmVzQGdlbmlhbGNhcmUuY29tLmJyIiwicm9sZSI6InVzZXIiLCJ0ZW5hbnRfaWQiOiJkZWZhdWx0IiwiaWF0IjoxNzc2MTg4MDM0LCJleHAiOjE3NzY3OTI4MzR9.AenlcVhkrnxFI1ktoq7FmD3-QHXINL9C_xyEq7GPgXk
+```
+
+**Payload decodificado** (parte do meio):
+```json
+{
+  "id": "2e437a64-9871-442b-bb48-4d620e45c20b",
+  "user_id": "2e437a64-9871-442b-bb48-4d620e45c20b",
+  "email": "rodrigo.soares@genialcare.com.br",
+  "role": "user",
+  "tenant_id": "default",
+  "iat": 1776188034,
+  "exp": 1776792834
+}
+```
+
+✅ O `user_id` está no JWT!
+
+Agora o app decodifica automaticamente se não vier na query string.
+
+---
+
+## 📊 Fluxo Completo
+
+```
+1. Usuário clica "Entrar com Google"
+   ↓
+2. Navegador abre: http://servidor/auth/google?device_id=...&redirect_uri=http://localhost:8765/callback
+   ↓
+3. Google OAuth → Usuário faz login
+   ↓
+4. Servidor redireciona para: http://localhost:8765/callback?token=...&user_id=...&user=...
+   ↓
+5. App recebe callback local
+   ↓
+6. App extrai:
+   ✅ token da query string
+   ✅ user_id da query string (ou do JWT se não vier)
+   ✅ user (email) da query string
+   ↓
+7. App salva em:
+   - C:\ProgramData\GenialAgent\oauth-token.txt
+   - C:\ProgramData\GenialAgent\user-id.txt
+   ↓
+8. App valida token com GET /api/me
+   ↓
+9. UI atualizada com UserID e status ✅
+```
+
+---
+
+## 🚨 Troubleshooting
+
+### Problema: "UserID ainda vem vazio"
+
+**Verificações:**
+
+1. **Query string tem user_id?**
+   ```
+   http://localhost:8765/callback?token=...&user_id=2e437a64-9871-442b-bb48-4d620e45c20b
+                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   ```
+
+2. **JWT tem user_id no payload?**
+   - Decodifique em: https://jwt.io
+   - Procure por `"user_id"` ou `"id"`
+
+3. **Arquivo foi criado?**
+   ```powershell
+   Get-Content C:\ProgramData\GenialAgent\user-id.txt
+   ```
+
+4. **Timeline mostra captura?**
+   - Procure: "UserID capturado: xxx"
+   - Se não aparecer, há um problema
+
+---
+
+### Problema: "Ainda usa porta 47821"
+
+**Solução**: Você está executando a **versão antiga**.
+
+```cmd
+# Pare o app
+# Recompile
+cd C:\Users\Acer\source\repos\App1
+BUILD-AUTO.bat
+
+# Execute novamente
+```
+
+Ou no Visual Studio:
+1. **Shift+F5** (parar)
+2. **Build → Clean Solution**
+3. **Build → Rebuild Solution**
+4. **F5** (executar)
+
+---
+
+### Problema: "genial_id vem null"
+
+✅ **Isso é normal!** O `genial_id` vem do backend quando o dispositivo é registrado.
+
+Fluxo:
+1. Login OAuth → `user_id` capturado ✅
+2. App faz `/api/register` → Backend cria dispositivo
+3. Backend retorna `genial_id` (ex: `ABC12345`)
+4. App exibe no card GenialID
+
+Se `genial_id` está null:
+- Aguarde o primeiro check-in bem-sucedido
+- OU force manualmente: clique em "Forçar Check-in"
+
+---
+
+## 📁 Arquivos Gerados
+
+Após login bem-sucedido:
+
+```
+C:\ProgramData\GenialAgent\
+├── oauth-token.txt          ← JWT token
+├── user-id.txt              ← User ID (UUID)
+├── oauth-device-id.txt      ← Device ID (UUID)
+├── agent-id.txt             ← Agent ID (UUID)
+└── genial-id.txt            ← Genial ID (8 chars, após register)
+```
+
+**Verificar todos**:
+```powershell
+Get-ChildItem C:\ProgramData\GenialAgent\*.txt | ForEach-Object { 
+    Write-Host "$($_.Name):" -ForegroundColor Cyan
+    Get-Content $_.FullName
+    Write-Host ""
+}
+```
+
+---
+
+## ✅ Checklist de Sucesso
+
+Após login Google:
+
+- [ ] Callback veio em `http://localhost:8765/callback`
+- [ ] Card **UserID** mostra UUID completo
+- [ ] Status OAuth mostra "Autenticado (User: xxx...)"
+- [ ] Timeline tem evento: "UserID capturado: xxx"
+- [ ] Timeline tem evento: "Login concluído: email@domain.com"
+- [ ] Arquivo `user-id.txt` existe com UUID
+- [ ] Arquivo `oauth-token.txt` existe com JWT
+
+---
+
+## 🎯 Próximo Passo
+
+**Teste agora**:
+
+1. **Recompile** (importante!):
+   ```cmd
+   BUILD-AUTO.bat
+   ```
+
+2. **Execute** e clique em "Entrar com Google"
+
+3. **Verifique**:
+   - Porta do callback (deve ser 8765)
+   - Card UserID (deve ter UUID)
+   - Timeline de eventos
+
+4. **Copie os logs** e compartilhe se ainda houver problema:
+   ```powershell
+   Get-Content C:\ProgramData\GenialAgent\user-id.txt
+   ```
+
+---
+
+**Se tudo funcionar**: ✅ UserID será capturado em qualquer cenário (query string ou JWT)!
+
+**Se ainda falhar**: Compartilhe:
+1. URL do callback que apareceu no navegador
+2. Screenshot da Timeline de Eventos
+3. Conteúdo de `C:\ProgramData\GenialAgent\user-id.txt`

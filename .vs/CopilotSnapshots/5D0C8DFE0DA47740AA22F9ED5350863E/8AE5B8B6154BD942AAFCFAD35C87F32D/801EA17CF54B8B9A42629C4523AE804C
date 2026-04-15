@@ -1,0 +1,14 @@
+﻿-- Migration 011: Normalize GenialID — server-side authoritative assignment
+-- GenialID must be exactly 8 uppercase alphanumeric chars (e.g. 2SA45H89).
+-- Clears any non-conforming values (e.g. truncated GUIDs from old agent versions)
+-- so the server will auto-assign a proper ID on the next check-in.
+
+UPDATE devices
+SET genial_id = NULL
+WHERE genial_id IS NOT NULL
+  AND genial_id !~ '^[A-Z0-9]{8}$';
+
+-- Enforce format going forward: NULL or exactly 8 uppercase alphanumeric chars
+ALTER TABLE devices
+  ADD CONSTRAINT IF NOT EXISTS chk_genial_id_format
+  CHECK (genial_id IS NULL OR (length(genial_id) = 8 AND genial_id ~ '^[A-Z0-9]{8}$'));

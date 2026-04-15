@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "GenialID (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "GenialID (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

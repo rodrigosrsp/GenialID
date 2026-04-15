@@ -1,0 +1,100 @@
+﻿@echo off
+REM =====================================================
+REM Executar Genial Agent com Captura de Erros
+REM =====================================================
+
+setlocal enabledelayedexpansion
+
+title Genial Agent - Launcher com Logs
+
+echo.
+echo =====================================================
+echo  Genial Agent - Launcher com Diagnostico
+echo =====================================================
+echo.
+
+REM Procurar App1.exe
+set "EXE_PATH="
+
+if exist "C:\Program Files\GenialID\App1.exe" (
+    set "EXE_PATH=C:\Program Files\GenialID\App1.exe"
+) else if exist "publish\app\App1.exe" (
+    set "EXE_PATH=publish\app\App1.exe"
+) else if exist "bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\App1.exe" (
+    set "EXE_PATH=bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\App1.exe"
+)
+
+if "%EXE_PATH%"=="" (
+    echo ERRO: App1.exe nao encontrado!
+    echo.
+    echo Execute build.cmd para compilar o projeto.
+    echo.
+    pause
+    exit /b 1
+)
+
+echo App1.exe encontrado: %EXE_PATH%
+echo.
+
+REM Criar diretorio de logs
+set "LOG_DIR=%TEMP%\GenialAgent-Logs"
+if not exist "%LOG_DIR%" mkdir "%LOG_DIR%"
+
+set "LOG_FILE=%LOG_DIR%\app-log-%DATE:/=-%-%TIME::=-%.txt"
+set "LOG_FILE=%LOG_FILE: =%"
+
+echo Arquivo de log: %LOG_FILE%
+echo.
+echo Iniciando aplicativo...
+echo.
+echo =====================================================
+echo.
+
+REM Executar com redirecionamento de saida
+"%EXE_PATH%" 2>&1 | tee "%LOG_FILE%"
+
+set EXITCODE=%errorLevel%
+
+echo.
+echo =====================================================
+echo.
+
+if %EXITCODE% NEQ 0 (
+    echo ERRO: Aplicativo encerrou com codigo: %EXITCODE%
+    echo.
+    
+    if %EXITCODE% EQU -2147450730 (
+        echo CAUSA PROVAVEL: .NET 8 Desktop Runtime nao instalado
+        echo.
+        echo SOLUCAO:
+        echo 1. Baixe e instale .NET 8 Desktop Runtime
+        echo    https://dotnet.microsoft.com/download/dotnet/8.0
+        echo.
+        echo 2. Procure por: ".NET Desktop Runtime 8.0.x - Windows x64"
+        echo.
+    ) else if %EXITCODE% EQU -2147024774 (
+        echo CAUSA PROVAVEL: DLL faltando
+        echo.
+        echo SOLUCAO:
+        echo Recompile o projeto com: build.cmd
+        echo.
+    ) else (
+        echo CAUSA: Erro desconhecido
+        echo.
+        echo Verifique o arquivo de log: %LOG_FILE%
+        echo.
+    )
+) else (
+    echo Aplicativo encerrado normalmente.
+    echo.
+)
+
+echo Log salvo em: %LOG_FILE%
+echo.
+echo Deseja abrir o arquivo de log? (S/N)
+set /p OPEN_LOG=
+if /i "%OPEN_LOG%"=="S" (
+    notepad "%LOG_FILE%"
+)
+
+pause

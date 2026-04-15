@@ -1,0 +1,403 @@
+﻿# 📦 Manual de Instalação - Genial Agent
+
+## 🎯 Visão Geral
+
+Este guia descreve como **compilar, configurar e instalar** o Genial Agent em qualquer máquina Windows.
+
+---
+
+## 📋 Pré-requisitos
+
+### Para Compilar:
+- Windows 10/11
+- .NET 8 SDK ([download](https://dotnet.microsoft.com/download/dotnet/8.0))
+- Visual Studio 2022 (opcional, mas recomendado)
+
+### Para Executar:
+- Windows 10/11 (versão 1809 ou superior)
+- .NET 8 Desktop Runtime (instalado automaticamente se necessário)
+
+---
+
+## 🚀 Instalação Rápida (3 Passos)
+
+### Passo 1: Compilar o Projeto
+
+```cmd
+# Na pasta raiz do projeto
+build.cmd
+```
+
+**O que acontece:**
+- ✅ Compila o projeto em modo Release
+- ✅ Publica aplicação em `publish\app\`
+- ✅ Cria `config.toml` template
+- ✅ Copia scripts de instalação
+
+**Resultado**: Pacote pronto em `publish\app\`
+
+---
+
+### Passo 2: Configurar Servidor
+
+**IMPORTANTE**: Edite o arquivo de configuração antes de distribuir!
+
+```cmd
+notepad config\config.toml
+```
+
+**Altere a URL do servidor:**
+
+```toml
+[server]
+url = "https://seu-servidor-producao.com.br"  ← MUDE AQUI!
+agent_secret = "genial-agent-secret"
+```
+
+**Exemplo de configuração de produção:**
+
+```toml
+[server]
+url = "https://api.genialcare.com.br"
+agent_secret = "sua-chave-secreta-aqui"
+
+[agent]
+checkin_interval = 60
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"
+```
+
+---
+
+### Passo 3: Instalar Configuração
+
+**Execute como Administrador:**
+
+```powershell
+cd publish\app
+.\install-config.ps1
+```
+
+**O que acontece:**
+- ✅ Valida o `config.toml`
+- ✅ Cria diretório `C:\ProgramData\GenialAgent\`
+- ✅ Copia `config.toml` para o local correto
+- ✅ Cria backup se já existir
+
+**Resultado**: Configuração instalada e pronta para uso!
+
+---
+
+## 📁 Estrutura de Arquivos
+
+### Após Compilação:
+
+```
+App1/
+├── build.cmd                    ← Script de build principal
+├── install-config.ps1           ← Instalador de configuração
+│
+├── config/
+│   └── config.toml              ← Template de configuração
+│
+└── publish/
+    └── app/                     ← Pacote completo (distribua isso!)
+        ├── App1.exe             ← Executável principal
+        ├── App1.dll
+        ├── config.toml          ← Configuração (EDITE!)
+        ├── install-config.ps1   ← Script de instalação
+        ├── README-INSTALACAO.txt
+        └── ...dependencies...
+```
+
+### Após Instalação:
+
+```
+C:\ProgramData\GenialAgent/
+├── config.toml                  ← Configuração ativa
+├── agent-id.txt                 ← ID do agente (gerado automaticamente)
+├── genial-id.txt                ← GenialID (após registro)
+├── oauth-token.txt              ← Token OAuth (após login)
+├── user-id.txt                  ← UserID (após login)
+└── oauth-device-id.txt          ← Device ID OAuth
+```
+
+---
+
+## 🔧 Configuração Detalhada
+
+### Arquivo config.toml
+
+```toml
+# =====================================================
+# Genial Agent - Configuração
+# =====================================================
+
+[server]
+# URL do servidor backend (OBRIGATÓRIO)
+url = "https://api.genialcare.com.br"
+
+# Chave secreta para autenticação do agente
+agent_secret = "genial-agent-secret"
+
+[agent]
+# Intervalo de check-in em segundos (padrão: 60)
+checkin_interval = 60
+
+[auth]
+# Rota OAuth do servidor
+google_auth_url = "/auth/google"
+
+# Porta local para callback OAuth (não mude!)
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+
+# ID do tenant (organização)
+tenant_id = "default"
+```
+
+### Configurações por Ambiente:
+
+#### Desenvolvimento Local:
+```toml
+[server]
+url = "http://127.0.0.1:3000"
+```
+
+#### Staging:
+```toml
+[server]
+url = "http://staging.genialcare.com.br:3000"
+```
+
+#### Produção:
+```toml
+[server]
+url = "https://api.genialcare.com.br"
+```
+
+---
+
+## 📦 Distribuição
+
+### Método 1: Copiar Pasta Completa
+
+1. Compile com `build.cmd`
+2. Edite `config\config.toml`
+3. Copie a pasta `publish\app\` para o PC de destino
+4. Execute `install-config.ps1` como Admin
+5. Execute `App1.exe`
+
+### Método 2: Criar Instalador MSIX (Recomendado)
+
+1. Abra `App1.sln` no Visual Studio
+2. Botão direito no projeto → **Publish** → **Create App Packages**
+3. Selecione **Sideloading**
+4. Escolha arquitetura **x64**
+5. Clique em **Create**
+
+**Resultado**: Instalador `.msix` em `AppPackages\`
+
+**Vantagens do MSIX:**
+- ✅ Instalação limpa via Windows
+- ✅ Desinstalação completa
+- ✅ Atualização automática
+- ✅ Integração com Menu Iniciar
+
+---
+
+## 🔄 Fluxo de Instalação Completo
+
+```
+┌─────────────────────────────────────┐
+│ 1. COMPILAR                         │
+│    build.cmd                        │
+└─────────────────────────────────────┘
+                 ↓
+┌─────────────────────────────────────┐
+│ 2. CONFIGURAR                       │
+│    Editar config\config.toml        │
+│    (URL do servidor)                │
+└─────────────────────────────────────┘
+                 ↓
+┌─────────────────────────────────────┐
+│ 3. DISTRIBUIR                       │
+│    Copiar publish\app\              │
+│    para PC de destino               │
+└─────────────────────────────────────┘
+                 ↓
+┌─────────────────────────────────────┐
+│ 4. INSTALAR CONFIG                  │
+│    install-config.ps1 (como Admin)  │
+└─────────────────────────────────────┘
+                 ↓
+┌─────────────────────────────────────┐
+│ 5. EXECUTAR                         │
+│    App1.exe                         │
+└─────────────────────────────────────┘
+                 ↓
+┌─────────────────────────────────────┐
+│ 6. USAR                             │
+│    - Fazer login Google             │
+│    - Check-in automático            │
+│    - Monitoramento ativo            │
+└─────────────────────────────────────┘
+```
+
+---
+
+## 🛠️ Comandos Úteis
+
+### Compilar e Executar:
+```cmd
+build.cmd
+```
+
+### Apenas Compilar:
+```cmd
+dotnet build -c Release -p:Platform=x64
+```
+
+### Publicar sem build.cmd:
+```cmd
+dotnet publish -c Release -p:Platform=x64 -o publish\app
+```
+
+### Instalar configuração:
+```powershell
+# Como Administrador
+.\install-config.ps1
+```
+
+### Verificar configuração instalada:
+```powershell
+Get-Content C:\ProgramData\GenialAgent\config.toml
+```
+
+### Editar configuração instalada:
+```cmd
+notepad C:\ProgramData\GenialAgent\config.toml
+```
+
+### Resetar configuração:
+```powershell
+# Como Administrador
+Remove-Item C:\ProgramData\GenialAgent\*.txt
+Remove-Item C:\ProgramData\GenialAgent\config.toml
+```
+
+---
+
+## 🚨 Solução de Problemas
+
+### Erro: "Servidor não está rodando (127.0.0.1:3000)"
+
+**Causa**: `config.toml` ainda aponta para localhost
+
+**Solução**:
+1. Edite: `C:\ProgramData\GenialAgent\config.toml`
+2. Altere `url = "https://seu-servidor.com.br"`
+3. Reinicie o aplicativo
+
+---
+
+### Erro: "config.toml não encontrado"
+
+**Causa**: Configuração não foi instalada
+
+**Solução**:
+```powershell
+# Como Administrador
+cd publish\app
+.\install-config.ps1
+```
+
+---
+
+### Erro: ".NET SDK não encontrado"
+
+**Solução**: Instale o .NET 8 SDK
+- Download: https://dotnet.microsoft.com/download/dotnet/8.0
+
+---
+
+### Aplicativo não conecta ao servidor
+
+**Verificar**:
+1. URL do servidor está correta?
+```powershell
+Get-Content C:\ProgramData\GenialAgent\config.toml | Select-String "url"
+```
+
+2. Servidor está acessível?
+```powershell
+Test-NetConnection seu-servidor.com.br -Port 443
+```
+
+3. Firewall bloqueando?
+```powershell
+# Adicionar exceção
+New-NetFirewallRule -DisplayName "Genial Agent" -Direction Outbound -Action Allow -Program "C:\caminho\App1.exe"
+```
+
+---
+
+## ✅ Checklist de Instalação
+
+### Compilação:
+- [ ] Executei `build.cmd` com sucesso
+- [ ] Arquivo `publish\app\App1.exe` foi gerado
+- [ ] Arquivo `config\config.toml` foi criado
+
+### Configuração:
+- [ ] Editei `config\config.toml`
+- [ ] Configurei URL do servidor de produção
+- [ ] Configurei `agent_secret` correto
+
+### Instalação:
+- [ ] Executei `install-config.ps1` como Admin
+- [ ] Arquivo foi copiado para `C:\ProgramData\GenialAgent\config.toml`
+- [ ] Validação passou sem erros
+
+### Execução:
+- [ ] `App1.exe` iniciou sem erros
+- [ ] Status mostra "Conectado" (não "Falha de conexão")
+- [ ] Login Google funciona
+- [ ] Check-in automático está ativo
+
+---
+
+## 📞 Suporte
+
+- 📧 Email: suporte@genialhub.com.br
+- 📖 Documentação: `README-BUILD.md`
+- 🐛 Issues: GitHub Repository
+
+---
+
+## 🔐 Segurança
+
+### Proteção do config.toml:
+
+```powershell
+# Restringir permissões (apenas Admin e SYSTEM)
+$acl = Get-Acl "C:\ProgramData\GenialAgent\config.toml"
+$acl.SetAccessRuleProtection($true, $false)
+$adminRule = New-Object System.Security.AccessControl.FileSystemAccessRule("Administrators", "FullControl", "Allow")
+$systemRule = New-Object System.Security.AccessControl.FileSystemAccessRule("SYSTEM", "FullControl", "Allow")
+$acl.SetAccessRule($adminRule)
+$acl.SetAccessRule($systemRule)
+Set-Acl "C:\ProgramData\GenialAgent\config.toml" $acl
+```
+
+### Não compartilhe:
+- ❌ `agent_secret` (mantenha secreto!)
+- ❌ `oauth-token.txt` (tokens de autenticação)
+
+---
+
+**Boa instalação! 🚀**

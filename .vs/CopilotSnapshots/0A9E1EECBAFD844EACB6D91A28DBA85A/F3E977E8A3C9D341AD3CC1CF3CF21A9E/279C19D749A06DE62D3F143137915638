@@ -1,0 +1,255 @@
+﻿@echo off
+REM Script inteligente que detecta o ambiente e escolhe o melhor metodo
+REM Criado para Genial Agent
+
+setlocal enabledelayedexpansion
+
+title Genial Agent - Build Automatico
+
+REM Cores ANSI (funciona no Windows 10+)
+set "GREEN=[92m"
+set "YELLOW=[93m"
+set "RED=[91m"
+set "BLUE=[94m"
+set "RESET=[0m"
+
+cls
+echo.
+echo %BLUE%=====================================
+echo  Genial Agent - Build Automatico
+echo =====================================%RESET%
+echo.
+
+REM Mudar para o diretorio do script
+cd /d "%~dp0"
+echo %GREEN%[OK]%RESET% Diretorio: %CD%
+echo.
+
+REM ====================================
+REM Fase 1: Detectar Ambiente
+REM ====================================
+
+echo %BLUE%[1/4] Detectando ambiente...%RESET%
+
+REM Verificar se o projeto existe
+if not exist "App1.csproj" (
+    echo %RED%[ERRO]%RESET% Arquivo App1.csproj nao encontrado!
+    echo.
+    echo Este script deve ser executado na pasta raiz do projeto.
+    echo Diretorio atual: %CD%
+    echo.
+    pause
+    exit /b 1
+)
+echo   %GREEN%✓%RESET% Projeto encontrado: App1.csproj
+
+REM Verificar .NET SDK
+set DOTNET_AVAILABLE=0
+dotnet --version >nul 2>&1
+if %errorLevel% EQU 0 (
+    for /f "tokens=*" %%a in ('dotnet --version') do set DOTNET_VERSION=%%a
+    echo   %GREEN%✓%RESET% .NET SDK: !DOTNET_VERSION!
+    set DOTNET_AVAILABLE=1
+) else (
+    echo   %YELLOW%⚠%RESET% .NET SDK nao encontrado
+)
+
+REM Verificar Visual Studio
+set VS_AVAILABLE=0
+set MSBUILD_PATH=""
+
+REM Procurar VS 2022
+if exist "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" (
+    set "MSBUILD_PATH=C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
+    set VS_AVAILABLE=1
+    echo   %GREEN%✓%RESET% Visual Studio 2022 Community encontrado
+) else if exist "C:\Program Files\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe" (
+    set "MSBUILD_PATH=C:\Program Files\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe"
+    set VS_AVAILABLE=1
+    echo   %GREEN%✓%RESET% Visual Studio 2022 Professional encontrado
+) else if exist "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe" (
+    set "MSBUILD_PATH=C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+    set VS_AVAILABLE=1
+    echo   %GREEN%✓%RESET% Visual Studio 2022 Enterprise encontrado
+) else (
+    echo   %YELLOW%⚠%RESET% Visual Studio 2022 nao encontrado
+)
+
+REM Verificar Windows SDK (para MSIX)
+set SDK_AVAILABLE=0
+set MAKEAPPX_PATH=""
+
+if exist "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\makeappx.exe" (
+    set "MAKEAPPX_PATH=C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\makeappx.exe"
+    set SDK_AVAILABLE=1
+    echo   %GREEN%✓%RESET% Windows SDK 10.0.22621 encontrado
+) else if exist "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\makeappx.exe" (
+    set "MAKEAPPX_PATH=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\makeappx.exe"
+    set SDK_AVAILABLE=1
+    echo   %GREEN%✓%RESET% Windows SDK 10.0.26100 encontrado
+) else (
+    echo   %YELLOW%⚠%RESET% Windows SDK nao encontrado
+)
+
+echo.
+
+REM ====================================
+REM Fase 2: Escolher Metodo de Build
+REM ====================================
+
+echo %BLUE%[2/4] Selecionando metodo de build...%RESET%
+
+set BUILD_METHOD=NONE
+
+REM Preferencia: dotnet > msbuild > erro
+if %DOTNET_AVAILABLE% EQU 1 (
+    set BUILD_METHOD=DOTNET
+    echo   %GREEN%→%RESET% Usando: .NET CLI ^(dotnet build^)
+) else if %VS_AVAILABLE% EQU 1 (
+    set BUILD_METHOD=MSBUILD
+    echo   %GREEN%→%RESET% Usando: MSBuild ^(Visual Studio^)
+) else (
+    echo   %RED%✕%RESET% Nenhuma ferramenta de build disponivel!
+    echo.
+    echo   Instale uma das seguintes opcoes:
+    echo   1. .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0
+    echo   2. Visual Studio 2022: https://visualstudio.microsoft.com/
+    echo.
+    pause
+    exit /b 1
+)
+
+echo.
+
+REM ====================================
+REM Fase 3: Executar Build
+REM ====================================
+
+echo %BLUE%[3/4] Compilando projeto...%RESET%
+
+REM Criar diretorio de saida
+if not exist "publish" mkdir publish
+if not exist "publish\app" mkdir publish\app
+
+if "%BUILD_METHOD%"=="DOTNET" (
+    REM Usar dotnet CLI
+    
+    echo   Limpando build anterior...
+    dotnet clean -c Release -v:quiet >nul 2>&1
+    
+    echo   Restaurando pacotes...
+    dotnet restore -v:quiet
+    
+    echo   Compilando...
+    dotnet build -c Release -p:Platform=x64 -v:minimal
+    
+    if !errorLevel! NEQ 0 (
+        echo   %RED%✕%RESET% Falha na compilacao!
+        pause
+        exit /b 1
+    )
+    
+    echo   %GREEN%✓%RESET% Compilacao concluida
+    
+    echo   Publicando aplicacao...
+    dotnet publish -c Release -p:Platform=x64 -o "publish\app" --self-contained false -v:quiet
+    
+    if !errorLevel! NEQ 0 (
+        echo   %RED%✕%RESET% Falha na publicacao!
+        pause
+        exit /b 1
+    )
+    
+    echo   %GREEN%✓%RESET% Publicacao concluida
+    
+) else if "%BUILD_METHOD%"=="MSBUILD" (
+    REM Usar MSBuild
+    
+    echo   Limpando build anterior...
+    "%MSBUILD_PATH%" /t:Clean /p:Configuration=Release /p:Platform=x64 /v:quiet >nul 2>&1
+    
+    echo   Restaurando pacotes...
+    "%MSBUILD_PATH%" /t:Restore /v:quiet
+    
+    echo   Compilando...
+    "%MSBUILD_PATH%" /t:Build /p:Configuration=Release /p:Platform=x64 /v:minimal
+    
+    if !errorLevel! NEQ 0 (
+        echo   %RED%✕%RESET% Falha na compilacao!
+        pause
+        exit /b 1
+    )
+    
+    echo   %GREEN%✓%RESET% Compilacao concluida
+    
+    echo   Publicando aplicacao...
+    "%MSBUILD_PATH%" /t:Publish /p:Configuration=Release /p:Platform=x64 /p:PublishDir="%CD%\publish\app\" /v:quiet
+    
+    if !errorLevel! NEQ 0 (
+        echo   %RED%✕%RESET% Falha na publicacao!
+        pause
+        exit /b 1
+    )
+    
+    echo   %GREEN%✓%RESET% Publicacao concluida
+)
+
+echo.
+
+REM ====================================
+REM Fase 4: Resumo e Proximos Passos
+REM ====================================
+
+echo %BLUE%[4/4] Finalizando...%RESET%
+echo.
+
+REM Verificar se o executavel foi gerado
+if exist "publish\app\App1.exe" (
+    for %%A in ("publish\app\App1.exe") do set EXE_SIZE=%%~zA
+    set /a SIZE_MB=!EXE_SIZE! / 1024 / 1024
+    
+    echo %GREEN%=====================================
+    echo  Build Concluido com Sucesso!
+    echo =====================================%RESET%
+    echo.
+    echo %GREEN%✓%RESET% Executavel gerado: publish\app\App1.exe
+    echo %GREEN%✓%RESET% Tamanho aproximado: !SIZE_MB! MB
+    echo.
+    
+    REM Perguntar se deseja executar
+    set /p RUN="Deseja executar o aplicativo agora? (S/N): "
+    if /i "!RUN!"=="S" (
+        echo.
+        echo %BLUE%Iniciando Genial Agent...%RESET%
+        start "" "%CD%\publish\app\App1.exe"
+        timeout /t 2 >nul
+        exit /b 0
+    )
+    
+) else (
+    echo %RED%=====================================
+    echo  Build Falhou!
+    echo =====================================%RESET%
+    echo.
+    echo O executavel nao foi gerado.
+    echo Verifique os erros acima.
+    echo.
+)
+
+echo.
+echo %YELLOW%Proximos passos:%RESET%
+echo.
+echo 1. Executar manualmente:
+echo    cd publish\app
+echo    App1.exe
+echo.
+echo 2. Criar instalador MSIX:
+echo    - Abra App1.sln no Visual Studio
+echo    - Botao direito no projeto ^> Publish ^> Create App Packages
+echo.
+echo 3. Documentacao completa:
+echo    - Leia: COMO-COMPILAR.md
+echo    - Guia rapido: INICIO-RAPIDO.md
+echo.
+
+pause

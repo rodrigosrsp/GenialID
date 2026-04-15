@@ -1,0 +1,96 @@
+﻿@echo off
+REM =====================================================
+REM Genial Agent - Desinstalador
+REM Remove C:\Program Files\GenialID
+REM REQUER ADMINISTRADOR
+REM =====================================================
+
+setlocal enabledelayedexpansion
+
+title Genial Agent - Desinstalador
+
+REM Verificar se esta executando como Administrador
+net session >nul 2>&1
+if %errorLevel% NEQ 0 (
+    echo.
+    echo ERRO: Execute como Administrador!
+    echo.
+    pause
+    exit /b 1
+)
+
+cls
+echo.
+echo =====================================================
+echo  Genial Agent - Desinstalador
+echo =====================================================
+echo.
+echo Este desinstalador vai remover:
+echo   - C:\Program Files\GenialID\
+echo   - Atalhos do Menu Iniciar
+echo.
+echo Dados de usuario em C:\ProgramData\GenialID\ serao
+echo preservados ^(backup sera criado^).
+echo.
+
+set /p CONFIRM="Deseja continuar? (S/N): "
+if /i "%CONFIRM%" NEQ "S" (
+    echo.
+    echo Desinstalacao cancelada.
+    pause
+    exit /b 0
+)
+
+echo.
+echo [1/5] Parando processo...
+taskkill /F /IM App1.exe 2>nul
+if %errorLevel% EQU 0 (
+    echo   [OK] Processo encerrado
+) else (
+    echo   [INFO] Processo nao estava executando
+)
+
+echo.
+echo [2/5] Criando backup dos dados...
+set "BACKUP_DIR=%USERPROFILE%\Desktop\GenialAgent-Backup-%DATE:/=-%"
+if exist "C:\ProgramData\GenialID" (
+    xcopy /E /I /Q "C:\ProgramData\GenialID" "%BACKUP_DIR%" >nul
+    echo   [OK] Backup criado em: %BACKUP_DIR%
+)
+
+echo.
+echo [3/5] Removendo arquivos...
+if exist "C:\Program Files\GenialID" (
+    rd /S /Q "C:\Program Files\GenialID"
+    echo   [OK] Removido: C:\Program Files\GenialID
+)
+
+echo.
+echo [4/5] Removendo atalhos...
+del /Q "%ProgramData%\Microsoft\Windows\Start Menu\Programs\GenialID\Genial Agent.lnk" 2>nul
+rd /Q "%ProgramData%\Microsoft\Windows\Start Menu\Programs\GenialID" 2>nul
+del /Q "%PUBLIC%\Desktop\Genial Agent.lnk" 2>nul
+echo   [OK] Atalhos removidos
+
+echo.
+echo [5/5] Limpeza final...
+set /p REMOVE_DATA="Deseja remover dados de configuracao? (S/N): "
+if /i "%REMOVE_DATA%"=="S" (
+    rd /S /Q "C:\ProgramData\GenialID"
+    echo   [OK] Dados removidos ^(backup mantido^)
+) else (
+    echo   [INFO] Dados de configuracao preservados em C:\ProgramData\GenialID
+)
+
+echo.
+echo =====================================================
+echo  Desinstalacao Concluida!
+echo =====================================================
+echo.
+echo Backup dos dados:
+echo   %BACKUP_DIR%
+echo.
+echo Para reinstalar:
+echo   Execute install.cmd
+echo.
+pause

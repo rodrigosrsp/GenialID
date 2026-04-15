@@ -1,0 +1,81 @@
+﻿# Install-GenialAgent.ps1
+# Script para instalar o Genial Agent localmente
+
+param(
+    [Parameter(Mandatory=$false)]
+    [string]$MsixPath = ".\publish\GenialAgent-x64.msix",
+    
+    [Parameter(Mandatory=$false)]
+    [string]$CertPath = ".\publish\GenialAgent_TemporaryKey.pfx",
+    
+    [Parameter(Mandatory=$false)]
+    [string]$CertPassword = "genial123"
+)
+
+$ErrorActionPreference = "Stop"
+
+# Verificar privilégios de administrador
+$currentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+$isAdmin = $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+if (-not $isAdmin) {
+    Write-Host "Este script precisa ser executado como Administrador!" -ForegroundColor Red
+    Write-Host "Clique com botão direito e escolha 'Executar como Administrador'" -ForegroundColor Yellow
+    pause
+    exit 1
+}
+
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host " Genial Agent - Instalador" -ForegroundColor Cyan
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host ""
+
+# Verificar se o MSIX existe
+if (-not (Test-Path $MsixPath)) {
+    Write-Error "Pacote MSIX não encontrado: $MsixPath"
+    exit 1
+}
+
+# Instalar certificado de teste
+if (Test-Path $CertPath) {
+    Write-Host "Instalando certificado de teste..." -ForegroundColor Yellow
+    
+    $password = ConvertTo-SecureString -String $CertPassword -Force -AsPlainText
+    
+    # Importar para LocalMachine\Root (certificados confiáveis)
+    Import-PfxCertificate -FilePath $CertPath -CertStoreLocation Cert:\LocalMachine\Root -Password $password -Exportable | Out-Null
+    
+    # Importar para LocalMachine\TrustedPeople
+    Import-PfxCertificate -FilePath $CertPath -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Password $password -Exportable | Out-Null
+    
+    Write-Host "✓ Certificado instalado com sucesso" -ForegroundColor Green
+} else {
+    Write-Warning "Certificado não encontrado. O pacote pode não ser instalado se não estiver assinado."
+}
+
+# Instalar o pacote MSIX
+Write-Host "Instalando Genial Agent..." -ForegroundColor Yellow
+
+try {
+    Add-AppxPackage -Path $MsixPath -ForceApplicationShutdown -ErrorAction Stop
+    
+    Write-Host "✓ Genial Agent instalado com sucesso!" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "O aplicativo foi instalado e está disponível no Menu Iniciar." -ForegroundColor Cyan
+    
+} catch {
+    Write-Host "Erro ao instalar o pacote:" -ForegroundColor Red
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Possíveis soluções:" -ForegroundColor Yellow
+    Write-Host "1. Certifique-se de que o pacote está assinado corretamente" -ForegroundColor White
+    Write-Host "2. Verifique se o certificado foi instalado" -ForegroundColor White
+    Write-Host "3. Tente desinstalar versões anteriores primeiro" -ForegroundColor White
+    exit 1
+}
+
+Write-Host ""
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host " Instalação concluída!" -ForegroundColor Green
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host ""

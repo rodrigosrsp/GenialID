@@ -1,0 +1,351 @@
+﻿# 🔴 SOLUÇÃO: App1.exe Não Abre
+
+## 🚨 Sintoma
+
+Você clica em `App1.exe` mas nada acontece. Nenhuma janela abre, nenhum erro aparece.
+
+---
+
+## 🔍 DIAGNÓSTICO RÁPIDO
+
+### Execute este script:
+
+```powershell
+.\diagnostico.ps1
+```
+
+**O que faz:**
+- ✅ Procura `App1.exe`
+- ✅ Verifica .NET Runtime
+- ✅ Verifica DLLs necessárias
+- ✅ Verifica config.toml
+- ✅ Tenta executar e captura erros
+- ✅ Mostra soluções específicas
+
+---
+
+## ✅ SOLUÇÕES COMUNS
+
+### 1️⃣ .NET 8 Desktop Runtime Não Instalado
+
+**Sintoma**: App não abre, nenhum erro visível
+
+**Verificar:**
+```powershell
+dotnet --list-runtimes | findstr "WindowsDesktop"
+```
+
+**Deve mostrar algo como:**
+```
+Microsoft.WindowsDesktop.App 8.0.x [C:\Program Files\dotnet\shared\Microsoft.WindowsDesktop.App]
+```
+
+**Se não aparecer:**
+
+**Solução:**
+1. Baixe: https://dotnet.microsoft.com/download/dotnet/8.0
+2. Procure por: **".NET Desktop Runtime 8.0.x - Windows x64"**
+3. Instale
+4. Reinicie o PC
+5. Tente executar novamente
+
+---
+
+### 2️⃣ App Já Está Rodando em Background
+
+**Sintoma**: Clica e nada acontece
+
+**Verificar:**
+```powershell
+Get-Process -Name "App1" -ErrorAction SilentlyContinue
+```
+
+**Se encontrar processo:**
+
+**Solução:**
+```powershell
+# Encerrar processo
+Stop-Process -Name "App1" -Force
+
+# Executar novamente
+.\App1.exe
+```
+
+**OU** verifique:
+- Barra de tarefas
+- Bandeja do sistema (ícones ocultos)
+- Gerenciador de Tarefas → Detalhes → App1.exe
+
+---
+
+### 3️⃣ Antivírus Bloqueando
+
+**Sintoma**: App não abre ou abre e fecha imediatamente
+
+**Verificar:**
+```
+Windows Security > Virus & threat protection > Protection history
+```
+
+**Procure por**: Bloqueios recentes do App1.exe
+
+**Solução:**
+
+**Adicionar exceção:**
+1. Windows Security
+2. Virus & threat protection
+3. Manage settings
+4. Add or remove exclusions
+5. Add an exclusion → File
+6. Selecione: `App1.exe`
+
+**Caminhos comuns:**
+- `C:\Program Files\GenialID\App1.exe`
+- `C:\Users\Acer\source\repos\App1\publish\app\App1.exe`
+
+---
+
+### 4️⃣ DLLs Faltando
+
+**Sintoma**: Erro "DLL não encontrada" ou app fecha imediatamente
+
+**Verificar:**
+```
+publish\app\Microsoft.UI.Xaml.dll  ← Deve existir
+publish\app\WinRT.Runtime.dll      ← Deve existir
+```
+
+**Solução:**
+
+**Recompilar com publicação completa:**
+```cmd
+# Limpar
+dotnet clean
+
+# Publicar (copia todas as DLLs)
+dotnet publish -c Release -p:Platform=x64 -o publish\app --self-contained false
+
+# Executar
+publish\app\App1.exe
+```
+
+---
+
+### 5️⃣ Arquivo Corrompido
+
+**Sintoma**: App não executa de jeito nenhum
+
+**Verificar tamanho do arquivo:**
+```powershell
+(Get-Item "publish\app\App1.exe").Length / 1MB
+```
+
+**Deve ter ~1-5 MB**. Se for muito pequeno (< 100 KB), está corrompido.
+
+**Solução:**
+```cmd
+# Recompilar do zero
+build.cmd
+```
+
+---
+
+### 6️⃣ Erro de Permissões
+
+**Sintoma**: "Acesso negado" ao tentar executar
+
+**Solução:**
+```powershell
+# Dar permissão de execução
+icacls "publish\app\App1.exe" /grant Everyone:RX
+
+# OU executar como Administrador
+# Clique direito > Executar como Administrador
+```
+
+---
+
+## 🛠️ MÉTODOS DE EXECUÇÃO
+
+### Método 1: Executar com Logs
+
+```cmd
+executar-com-logs.cmd
+```
+
+**Vantagem**: Captura erros em arquivo de log
+
+---
+
+### Método 2: Executar pelo Visual Studio
+
+1. Abra `App1.sln`
+2. Pressione **F5**
+
+**Vantagem**: Mostra erros detalhados na janela Output
+
+---
+
+### Método 3: Executar via dotnet
+
+```cmd
+cd publish\app
+dotnet App1.dll
+```
+
+**Vantagem**: Mostra erros no console
+
+---
+
+## 📊 FLUXOGRAMA DE DIAGNÓSTICO
+
+```
+App1.exe não abre?
+    ↓
+[1] Execute: diagnostico.ps1
+    ↓
+.NET Runtime instalado?
+    ├─ NÃO → Instalar .NET 8 Desktop Runtime
+    └─ SIM → Continuar
+    ↓
+DLLs presentes?
+    ├─ NÃO → build.cmd (recompilar)
+    └─ SIM → Continuar
+    ↓
+Processo já rodando?
+    ├─ SIM → Encerrar processo e tentar novamente
+    └─ NÃO → Continuar
+    ↓
+Antivírus bloqueando?
+    ├─ SIM → Adicionar exceção
+    └─ NÃO → Continuar
+    ↓
+Execute: executar-com-logs.cmd
+    ↓
+Verifique arquivo de log
+    ↓
+Se ainda não funcionar:
+    → Execute pelo Visual Studio (F5)
+    → Veja erros detalhados no Output
+```
+
+---
+
+## 🎯 SOLUÇÃO RÁPIDA (Tente Isto Primeiro)
+
+```powershell
+# 1. Verificar .NET Runtime
+dotnet --list-runtimes
+
+# Se não tiver "WindowsDesktop.App 8.0":
+#    → Instale: https://dotnet.microsoft.com/download/dotnet/8.0
+
+# 2. Recompilar projeto
+build.cmd
+
+# 3. Executar com diagnóstico
+.\diagnostico.ps1
+
+# 4. Se aparecer processo rodando:
+Stop-Process -Name "App1" -Force
+
+# 5. Executar novamente
+.\publish\app\App1.exe
+```
+
+---
+
+## 📁 LOCALIZAÇÃO DO EXECUTÁVEL
+
+Verifique onde está o App1.exe:
+
+```powershell
+Get-ChildItem -Path . -Filter "App1.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object FullName
+```
+
+**Locais comuns:**
+- `C:\Program Files\GenialID\App1.exe`
+- `C:\Users\Acer\source\repos\App1\publish\app\App1.exe`
+- `C:\Users\Acer\source\repos\App1\bin\x64\Release\...\App1.exe`
+
+---
+
+## 🔐 VERIFICAR LOGS DO WINDOWS
+
+```powershell
+# Ver erros recentes
+Get-WinEvent -LogName Application -MaxEvents 20 | 
+    Where-Object { $_.LevelDisplayName -eq "Error" } | 
+    Where-Object { $_.Message -like "*App1*" } | 
+    Select-Object TimeCreated, Message
+```
+
+---
+
+## ✅ CHECKLIST DE VERIFICAÇÃO
+
+- [ ] .NET 8 Desktop Runtime instalado
+- [ ] App1.exe existe e não está corrompido (> 100 KB)
+- [ ] DLLs necessárias estão na mesma pasta
+- [ ] Processo não está rodando em background
+- [ ] Antivírus não está bloqueando
+- [ ] Executando da pasta correta
+- [ ] config.toml existe (opcional, mas recomendado)
+
+---
+
+## 🆘 SE NADA FUNCIONAR
+
+### Última tentativa:
+
+```cmd
+# Limpar tudo
+dotnet clean
+
+# Recompilar do zero
+build.cmd
+
+# Instalar no sistema
+install.cmd
+
+# Executar do Menu Iniciar
+# Win + S → "Genial Agent"
+```
+
+**OU**
+
+### Executar pelo Visual Studio:
+
+1. Abra `App1.sln`
+2. F5 (Debug)
+3. **Veja os erros na janela Output**
+4. **Copie a mensagem de erro** e compartilhe
+
+---
+
+## 📞 SUPORTE
+
+Se ainda não funcionar, forneça:
+
+1. **Saída do diagnóstico:**
+```powershell
+.\diagnostico.ps1 > diagnostico-resultado.txt
+```
+
+2. **Versão do .NET:**
+```powershell
+dotnet --info
+```
+
+3. **Logs do Windows:**
+```powershell
+Get-WinEvent -LogName Application -MaxEvents 5 | 
+    Where-Object { $_.LevelDisplayName -eq "Error" } | 
+    Format-List *
+```
+
+4. **Screenshot** de qualquer erro que aparecer
+
+---
+
+**Execute agora**: `.\diagnostico.ps1` 🔍

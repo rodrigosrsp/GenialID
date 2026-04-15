@@ -1,0 +1,241 @@
+﻿# ⚙️ Configuração do Servidor - Guia Rápido
+
+## 🎯 Problema a Resolver
+
+Por padrão, o Genial Agent tenta se conectar a:
+```
+http://127.0.0.1:3000
+```
+
+**Isso funciona apenas se você tiver o backend rodando localmente!**
+
+Para **produção**, você precisa apontar para o **servidor real**.
+
+---
+
+## ✅ Solução em 3 Passos
+
+### Passo 1: Editar config.toml
+
+**Abra o arquivo:**
+```cmd
+notepad config\config.toml
+```
+
+**Encontre esta linha:**
+```toml
+url = "http://127.0.0.1:3000"
+```
+
+**Altere para o servidor de produção:**
+```toml
+url = "https://api.genialcare.com.br"
+```
+
+**OU** para staging/desenvolvimento:
+```toml
+url = "http://staging.genialcare.com.br:3000"
+```
+
+---
+
+### Passo 2: Instalar Configuração
+
+**Execute como Administrador:**
+```powershell
+cd publish\app
+.\install-config.ps1
+```
+
+O script vai:
+- ✅ Validar o `config.toml`
+- ✅ Copiar para `C:\ProgramData\GenialAgent\config.toml`
+- ⚠️ Avisar se ainda estiver apontando para localhost
+
+---
+
+### Passo 3: Executar Aplicativo
+
+```cmd
+cd publish\app
+App1.exe
+```
+
+**Verificar conexão:**
+- ✅ Status deve mostrar: "Conectado"
+- ❌ Se mostrar: "Falha de conexão" → Verifique a URL!
+
+---
+
+## 📋 Exemplos de Configuração
+
+### Produção:
+```toml
+[server]
+url = "https://api.genialcare.com.br"
+agent_secret = "genial-agent-secret-producao"
+
+[agent]
+checkin_interval = 60
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"
+```
+
+### Staging:
+```toml
+[server]
+url = "http://staging.genialcare.com.br:3000"
+agent_secret = "genial-agent-secret-staging"
+
+[agent]
+checkin_interval = 30
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "staging"
+```
+
+### Localhost (Desenvolvimento):
+```toml
+[server]
+url = "http://127.0.0.1:3000"
+agent_secret = "genial-agent-secret"
+
+[agent]
+checkin_interval = 15
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"
+```
+
+---
+
+## 🔍 Verificar Configuração Instalada
+
+```powershell
+# Ver todo o arquivo
+Get-Content C:\ProgramData\GenialAgent\config.toml
+
+# Ver apenas a URL
+Get-Content C:\ProgramData\GenialAgent\config.toml | Select-String "url"
+```
+
+**Saída esperada:**
+```
+url = "https://api.genialcare.com.br"
+```
+
+---
+
+## 🛠️ Testar Conectividade
+
+### Testar se o servidor está acessível:
+
+```powershell
+# HTTPS
+Test-NetConnection api.genialcare.com.br -Port 443
+
+# HTTP
+Test-NetConnection staging.genialcare.com.br -Port 3000
+```
+
+**Resultado esperado:**
+```
+TcpTestSucceeded : True
+```
+
+### Testar rota /api/register:
+
+```powershell
+# PowerShell
+Invoke-WebRequest -Uri "https://api.genialcare.com.br/api/register" -Method POST -Body '{"test":"true"}' -ContentType "application/json"
+```
+
+**Se der erro 401/403**: ✅ Servidor está online (autenticação necessária)  
+**Se der timeout**: ❌ Servidor inacessível ou URL errada
+
+---
+
+## 🚨 Problemas Comuns
+
+### "Falha de conexão (127.0.0.1:3000)"
+
+**Causa**: Configuração ainda aponta para localhost
+
+**Solução**:
+1. Edite: `C:\ProgramData\GenialAgent\config.toml`
+2. Mude URL para servidor de produção
+3. Reinicie o aplicativo
+
+---
+
+### "Nenhuma conexão pôde ser feita"
+
+**Causa**: Servidor inacessível ou offline
+
+**Verificar**:
+```powershell
+# Testar DNS
+nslookup api.genialcare.com.br
+
+# Testar conectividade
+Test-NetConnection api.genialcare.com.br -Port 443
+```
+
+**Soluções**:
+- ✅ Verifique se o servidor está online
+- ✅ Verifique firewall
+- ✅ Verifique se a URL está correta
+
+---
+
+### "config.toml não encontrado"
+
+**Causa**: Configuração não foi instalada
+
+**Solução**:
+```powershell
+# Como Administrador
+cd publish\app
+.\install-config.ps1
+```
+
+---
+
+## ✅ Checklist de Configuração
+
+Antes de distribuir para produção:
+
+- [ ] Editei `config\config.toml`
+- [ ] URL aponta para servidor de produção (não localhost)
+- [ ] `agent_secret` está correto
+- [ ] `tenant_id` está configurado
+- [ ] Executei `install-config.ps1` como Admin
+- [ ] Arquivo foi copiado para `C:\ProgramData\GenialAgent\`
+- [ ] Testei conectividade com o servidor
+- [ ] Aplicativo mostra "Conectado" (não "Falha")
+
+---
+
+## 📞 Qual URL Usar?
+
+**Se você não souber a URL do servidor**, pergunte ao administrador ou verifique a documentação do backend.
+
+**Formatos comuns:**
+- `https://api.empresa.com.br`
+- `https://backend.empresa.com.br`
+- `http://servidor.interno:3000`
+- `https://empresa.com.br/api`
+
+---
+
+**Documentação completa**: `MANUAL-INSTALACAO.md`

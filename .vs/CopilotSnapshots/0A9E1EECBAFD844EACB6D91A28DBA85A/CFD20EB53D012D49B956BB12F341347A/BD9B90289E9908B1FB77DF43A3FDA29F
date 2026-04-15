@@ -1,0 +1,153 @@
+﻿# =====================================================
+# Criar config.toml com URL de Producao
+# Execute como Administrador
+# =====================================================
+
+$ErrorActionPreference = "Stop"
+
+Write-Host ""
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host " Genial Agent - Criar Configuracao" -ForegroundColor Cyan
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+
+# Verificar se esta executando como Admin
+$currentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+$isAdmin = $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+if (-not $isAdmin) {
+    Write-Host "ERRO: Execute como Administrador!" -ForegroundColor Red
+    Write-Host "Clique com botao direito e escolha 'Executar como Administrador'" -ForegroundColor Yellow
+    Write-Host ""
+    pause
+    exit 1
+}
+
+# Pedir URL do servidor
+Write-Host "Digite a URL do servidor de producao:" -ForegroundColor Yellow
+Write-Host ""
+Write-Host "Exemplos:" -ForegroundColor Gray
+Write-Host "  https://api.genialcare.com.br" -ForegroundColor White
+Write-Host "  http://seu-servidor.com.br:3000" -ForegroundColor White
+Write-Host "  http://127.0.0.1:3000 (apenas para desenvolvimento local)" -ForegroundColor DarkGray
+Write-Host ""
+
+$serverUrl = Read-Host "URL do servidor"
+
+if ([string]::IsNullOrWhiteSpace($serverUrl)) {
+    Write-Host ""
+    Write-Host "ERRO: URL nao pode estar vazia!" -ForegroundColor Red
+    pause
+    exit 1
+}
+
+# Remover barra final se existir
+$serverUrl = $serverUrl.TrimEnd('/')
+
+# Validacao basica
+if ($serverUrl -notmatch '^https?://') {
+    Write-Host ""
+    Write-Host "AVISO: URL deve comecar com http:// ou https://" -ForegroundColor Yellow
+    Write-Host "Adicionando http:// automaticamente..." -ForegroundColor Yellow
+    $serverUrl = "http://$serverUrl"
+}
+
+Write-Host ""
+Write-Host "URL configurada: $serverUrl" -ForegroundColor Cyan
+Write-Host ""
+
+# Criar diretorio
+$configDir = "C:\ProgramData\GenialAgent"
+if (-not (Test-Path $configDir)) {
+    New-Item -ItemType Directory -Path $configDir -Force | Out-Null
+    Write-Host "[OK] Diretorio criado: $configDir" -ForegroundColor Green
+}
+
+# Criar config.toml
+$configPath = Join-Path $configDir "config.toml"
+
+# Backup se ja existir
+if (Test-Path $configPath) {
+    $backupPath = "$configPath.backup-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    Copy-Item $configPath $backupPath -Force
+    Write-Host "[OK] Backup criado: $backupPath" -ForegroundColor Green
+}
+
+# Conteudo do config.toml
+$configContent = @"
+# Configuracao do Genial Agent
+# Criado automaticamente em: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+
+[server]
+# URL do servidor backend
+url = "$serverUrl"
+
+# Chave secreta para autenticacao do agente
+agent_secret = "genial-agent-secret"
+
+[agent]
+# Intervalo de check-in em segundos
+checkin_interval = 60
+
+[auth]
+# Configuracao OAuth
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"
+"@
+
+# Salvar arquivo
+$configContent | Out-File -FilePath $configPath -Encoding UTF8 -Force
+
+Write-Host "[OK] config.toml criado com sucesso!" -ForegroundColor Green
+Write-Host ""
+
+# Exibir conteudo
+Write-Host "Configuracao instalada:" -ForegroundColor Cyan
+Write-Host "------------------------------------------------------" -ForegroundColor Gray
+Get-Content $configPath | ForEach-Object {
+    if ($_ -match '^\s*#' -or $_ -match '^\s*$') {
+        Write-Host $_ -ForegroundColor DarkGray
+    } elseif ($_ -match '^\[.*\]$') {
+        Write-Host $_ -ForegroundColor Cyan
+    } elseif ($_ -match 'url\s*=') {
+        Write-Host $_ -ForegroundColor Yellow
+    } else {
+        Write-Host $_ -ForegroundColor White
+    }
+}
+Write-Host "------------------------------------------------------" -ForegroundColor Gray
+Write-Host ""
+
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host " Configuracao Concluida!" -ForegroundColor Green
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "Arquivo criado em:" -ForegroundColor Cyan
+Write-Host "  $configPath" -ForegroundColor White
+Write-Host ""
+Write-Host "Proximo passo:" -ForegroundColor Yellow
+Write-Host "  1. REINICIE o aplicativo Genial Agent" -ForegroundColor White
+Write-Host "  2. Clique em 'Entrar com Google'" -ForegroundColor White
+Write-Host "  3. O servidor correto sera usado agora!" -ForegroundColor White
+Write-Host ""
+
+# Testar conectividade
+Write-Host "Testando conectividade com o servidor..." -ForegroundColor Yellow
+
+try {
+    $uri = [System.Uri]$serverUrl
+    $testResult = Test-NetConnection -ComputerName $uri.Host -Port $(if ($uri.Port -ne -1) { $uri.Port } else { if ($uri.Scheme -eq 'https') { 443 } else { 80 } }) -WarningAction SilentlyContinue
+    
+    if ($testResult.TcpTestSucceeded) {
+        Write-Host "[OK] Servidor acessivel!" -ForegroundColor Green
+    } else {
+        Write-Host "[AVISO] Servidor nao esta respondendo. Verifique se esta online." -ForegroundColor Yellow
+    }
+} catch {
+    Write-Host "[AVISO] Nao foi possivel testar conectividade." -ForegroundColor Yellow
+}
+
+Write-Host ""
+pause

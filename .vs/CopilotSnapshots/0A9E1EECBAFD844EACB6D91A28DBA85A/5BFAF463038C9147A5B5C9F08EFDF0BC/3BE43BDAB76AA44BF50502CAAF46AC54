@@ -1,0 +1,423 @@
+﻿# 🏗️ Build e Instalação - Genial Agent
+
+## 📦 Estrutura de Instalação
+
+O Genial Agent será instalado em:
+
+```
+C:\Program Files\GenialID\           ← Executável e DLLs
+C:\ProgramData\GenialID\             ← Configuração e dados
+```
+
+---
+
+## 🚀 Build Rápido (3 Comandos)
+
+```cmd
+# 1. Compilar
+build.cmd
+
+# 2. Instalar (como Administrador)
+install.cmd
+
+# 3. Executar
+"C:\Program Files\GenialID\App1.exe"
+```
+
+---
+
+## 📋 Estrutura Detalhada
+
+### Diretórios de Instalação:
+
+#### **C:\Program Files\GenialID\**
+- `App1.exe` - Executável principal
+- `App1.dll` - Bibliotecas do aplicativo
+- `Microsoft.*.dll` - Dependências WinUI
+- `uninstall.cmd` - Script de desinstalação
+
+#### **C:\ProgramData\GenialID\**
+- `config.toml` - Configuração do servidor
+- `agent-id.txt` - ID único do agente
+- `genial-id.txt` - GenialID (após registro)
+- `oauth-token.txt` - Token de autenticação
+- `user-id.txt` - User ID (após login)
+- `oauth-device-id.txt` - Device ID OAuth
+
+---
+
+## 🔧 Processo de Build Completo
+
+### Passo 1: Compilar o Projeto
+
+```cmd
+cd C:\Users\Acer\source\repos\App1
+build.cmd
+```
+
+**O que acontece:**
+- ✅ Compila Release x64
+- ✅ Publica em `publish\app\`
+- ✅ Cria templates de configuração
+- ✅ Prepara pacote de instalação
+
+**Resultado**: Arquivos em `publish\app\`
+
+---
+
+### Passo 2: Configurar Servidor
+
+**Edite a configuração:**
+```cmd
+notepad publish\app\config.toml
+```
+
+**Altere a URL:**
+```toml
+[server]
+url = "https://api.genialcare.com.br"  ← SUA URL AQUI!
+agent_secret = "genial-agent-secret"
+```
+
+---
+
+### Passo 3: Instalar no Sistema
+
+**Execute como Administrador:**
+```cmd
+install.cmd
+```
+
+**O que acontece:**
+1. ✅ Cria `C:\Program Files\GenialID\`
+2. ✅ Copia executável e DLLs
+3. ✅ Cria `C:\ProgramData\GenialID\`
+4. ✅ Instala `config.toml`
+5. ✅ Adiciona ao PATH (opcional)
+6. ✅ Cria atalhos no Menu Iniciar
+
+---
+
+## 📁 Estrutura de Arquivos Após Build
+
+```
+App1/
+├── build.cmd                      ← Build completo
+├── install.cmd                    ← Instalador
+├── uninstall.cmd                  ← Desinstalador
+│
+├── publish/
+│   └── app/                       ← Pacote compilado
+│       ├── App1.exe
+│       ├── App1.dll
+│       ├── config.toml
+│       └── ...dependencies...
+│
+└── config/
+    └── config.toml                ← Template de configuração
+```
+
+---
+
+## 🔐 Permissões Necessárias
+
+### Para Build:
+- ✅ Usuário normal (sem admin)
+- ✅ .NET 8 SDK instalado
+
+### Para Instalação:
+- ⚠️ **Administrador obrigatório**
+- Motivo: Escrever em `C:\Program Files\`
+
+---
+
+## 🎯 Scripts Disponíveis
+
+### `build.cmd`
+Compila o projeto e prepara pacote
+
+**Uso:**
+```cmd
+build.cmd
+```
+
+**Opções:**
+```cmd
+build.cmd clean      # Limpa antes de compilar
+build.cmd release    # Build Release (padrão)
+build.cmd debug      # Build Debug
+```
+
+---
+
+### `install.cmd`
+Instala no sistema (REQUER ADMIN)
+
+**Uso:**
+```cmd
+# Como Administrador
+install.cmd
+```
+
+**Ações:**
+- Cria diretórios
+- Copia arquivos
+- Configura sistema
+- Cria atalhos
+
+---
+
+### `uninstall.cmd`
+Remove do sistema (REQUER ADMIN)
+
+**Uso:**
+```cmd
+# Como Administrador
+uninstall.cmd
+```
+
+**Ações:**
+- Remove `C:\Program Files\GenialID\`
+- Remove `C:\ProgramData\GenialID\` (com backup)
+- Remove atalhos
+- Remove do PATH
+
+---
+
+## 🌐 Configuração de Rede
+
+### Configurar URL do Servidor:
+
+**Antes da instalação:**
+```cmd
+notepad publish\app\config.toml
+```
+
+**Depois da instalação:**
+```cmd
+notepad "C:\ProgramData\GenialID\config.toml"
+```
+
+**Reinicie o app** após editar!
+
+---
+
+### Exemplos de Configuração:
+
+#### Produção:
+```toml
+[server]
+url = "https://api.genialcare.com.br"
+agent_secret = "prod-secret-key"
+
+[agent]
+checkin_interval = 60
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "default"
+```
+
+#### Staging:
+```toml
+[server]
+url = "http://staging.genialcare.com.br:3000"
+agent_secret = "staging-secret"
+
+[agent]
+checkin_interval = 30
+
+[auth]
+google_auth_url = "/auth/google"
+local_oauth_prefix = "http://localhost:8765/"
+desktop_callback_url = "http://localhost:8765/callback"
+tenant_id = "staging"
+```
+
+---
+
+## 🚀 Execução
+
+### Executar Após Instalação:
+
+**Método 1: Menu Iniciar**
+```
+Win + S → "Genial Agent" → Enter
+```
+
+**Método 2: Linha de Comando**
+```cmd
+"C:\Program Files\GenialID\App1.exe"
+```
+
+**Método 3: Atalho na Área de Trabalho**
+```
+Duplo clique no ícone "Genial Agent"
+```
+
+---
+
+## 🔄 Atualização
+
+Para atualizar para nova versão:
+
+```cmd
+# 1. Desinstalar versão antiga
+uninstall.cmd
+
+# 2. Compilar nova versão
+build.cmd
+
+# 3. Instalar nova versão
+install.cmd
+```
+
+**OU** simplesmente execute `install.cmd` novamente (sobrescreve arquivos).
+
+---
+
+## 🐛 Solução de Problemas
+
+### "Acesso negado ao criar pasta"
+
+**Causa**: Não está executando como Administrador
+
+**Solução:**
+```cmd
+# Clique com botão direito em install.cmd
+# Escolha "Executar como Administrador"
+```
+
+---
+
+### "config.toml não encontrado"
+
+**Causa**: Configuração não foi criada
+
+**Solução:**
+```powershell
+# Execute
+.\criar-config.ps1
+```
+
+---
+
+### "Erro ao conectar ao servidor"
+
+**Verificar configuração:**
+```cmd
+notepad "C:\ProgramData\GenialID\config.toml"
+```
+
+**Testar conectividade:**
+```powershell
+Test-NetConnection api.genialcare.com.br -Port 443
+```
+
+---
+
+## 📦 Distribuição
+
+### Para Distribuir para Outros PCs:
+
+#### Opção 1: Pacote ZIP
+```cmd
+# Comprimir pasta publish\app\
+Compress-Archive -Path publish\app\* -DestinationPath GenialAgent-v1.0.0.zip
+```
+
+**No PC destino:**
+1. Extrair ZIP
+2. Editar `config.toml`
+3. Executar `install.cmd` como Admin
+
+---
+
+#### Opção 2: Instalador MSIX (Recomendado)
+
+**Criar no Visual Studio:**
+1. Abra `App1.sln`
+2. Botão direito → Publish → Create App Packages
+3. Sideloading → x64 → Create
+
+**Distribuir:**
+- Arquivo `.msix` gerado
+- Instalação automática via Windows
+
+---
+
+## ✅ Checklist de Build
+
+### Antes de Compilar:
+- [ ] .NET 8 SDK instalado
+- [ ] Visual Studio 2022 (ou VS Build Tools)
+- [ ] Código atualizado do Git
+
+### Durante Build:
+- [ ] Executei `build.cmd` com sucesso
+- [ ] Pasta `publish\app\` foi criada
+- [ ] `App1.exe` existe em `publish\app\`
+
+### Antes de Instalar:
+- [ ] Editei `publish\app\config.toml`
+- [ ] URL do servidor configurada
+- [ ] Tenho privilégios de Administrador
+
+### Durante Instalação:
+- [ ] Executei `install.cmd` como Admin
+- [ ] Pasta `C:\Program Files\GenialID\` foi criada
+- [ ] Pasta `C:\ProgramData\GenialID\` foi criada
+- [ ] Atalho no Menu Iniciar apareceu
+
+### Verificação Final:
+- [ ] Aplicativo abre sem erros
+- [ ] Status mostra "Conectado"
+- [ ] Login Google funciona
+- [ ] Check-in automático está ativo
+
+---
+
+## 🔐 Segurança
+
+### Permissões de Arquivo:
+
+**Executável (Program Files):**
+- Somente leitura para usuários
+- Modificação apenas para Admins
+
+**Configuração (ProgramData):**
+- Leitura/escrita para SYSTEM
+- Leitura para Admins
+- Sem acesso para usuários normais
+
+**Configurar permissões:**
+```powershell
+# Execute como Admin
+icacls "C:\ProgramData\GenialID\config.toml" /inheritance:r
+icacls "C:\ProgramData\GenialID\config.toml" /grant SYSTEM:F
+icacls "C:\ProgramData\GenialID\config.toml" /grant Administrators:R
+```
+
+---
+
+## 📞 Suporte
+
+- 📖 Manual completo: `MANUAL-INSTALACAO.md`
+- ⚙️ Configuração: `CONFIGURACAO-SERVIDOR.md`
+- 🚀 Início rápido: `INICIO-RAPIDO.md`
+- 📧 Email: suporte@genialhub.com.br
+
+---
+
+## 🎉 Build Bem-Sucedido!
+
+Após seguir estes passos, você terá:
+
+✅ Genial Agent instalado em `C:\Program Files\GenialID\`  
+✅ Configuração em `C:\ProgramData\GenialID\`  
+✅ Atalhos no Menu Iniciar e Área de Trabalho  
+✅ Aplicativo pronto para uso  
+
+**Execute**: Win + S → "Genial Agent" → Enter 🚀

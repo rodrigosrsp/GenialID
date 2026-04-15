@@ -1,0 +1,297 @@
+﻿# Complete-Build.ps1
+# Script completo para build, assinatura e empacotamento do Genial Agent
+
+param(
+    [Parameter(Mandatory=$false)]
+    [ValidateSet("x64", "x86", "ARM64", "All")]
+    [string]$Platform = "x64",
+    
+    [Parameter(Mandatory=$false)]
+    [string]$Version = "1.0.0.0",
+    
+    [Parameter(Mandatory=$false)]
+    [string]$CertificatePath = "",
+    
+    [Parameter(Mandatory=$false)]
+    [string]$CertificatePassword = "genial123",
+    
+    [Parameter(Mandatory=$false)]
+    [switch]$SkipTests
+)
+
+$ErrorActionPreference = "Stop"
+$InformationPreference = "Continue"
+
+# Função para exibir banner
+function Show-Banner {
+    param([string]$Text, [string]$Color = "Cyan")
+    Write-Host ""
+    Write-Host "============================================" -ForegroundColor $Color
+    Write-Host " $Text" -ForegroundColor $Color
+    Write-Host "============================================" -ForegroundColor $Color
+    Write-Host ""
+}
+
+# Função para verificar pré-requisitos
+function Test-Prerequisites {
+    Write-Host "Verificando pré-requisitos..." -ForegroundColor Yellow
+    
+    # Verificar .NET SDK
+    $dotnetVersion = & dotnet --version 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw ".NET SDK não encontrado. Instale .NET 8 SDK."
+    }
+    Write-Host "  ✓ .NET SDK: $dotnetVersion" -ForegroundColor Green
+    
+    # Verificar Windows SDK (makeappx.exe)
+    $sdkPaths = @(
+        "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.22621.0\x64\makeappx.exe",
+        "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.26100.0\x64\makeappx.exe"
+    )
+    
+    $makeAppx = $sdkPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+    
+    if (-not $makeAppx) {
+        # Procurar automaticamente
+        $sdkBin = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\" -Directory -ErrorAction SilentlyContinue |
+                  Sort-Object Name -Descending |
+                  Select-Object -First 1
+        
+        if ($sdkBin) {
+            $makeAppx = Join-Path $sdkBin.FullName "x64\makeappx.exe"
+        }
+    }
+    
+    if (Test-Path $makeAppx) {
+        Write-Host "  ✓ Windows SDK encontrado" -ForegroundColor Green
+        return $makeAppx
+    } else {
+        Write-Warning "  ⚠ Windows SDK não encontrado. Download: https://developer.microsoft.com/windows/downloads/windows-sdk/"
+        return $null
+    }
+}
+
+# Função para atualizar versão no manifesto
+function Update-ManifestVersion {
+    param([string]$Version)
+    
+    $manifestPath = "Package.appxmanifest"
+    if (-not (Test-Path $manifestPath)) {
+        Write-Warning "Package.appxmanifest não encontrado. Pulando atualização de versão."
+        return
+    }
+    
+    $manifest = [xml](Get-Content $manifestPath)
+    $manifest.Package.Identity.Version = $Version
+    $manifest.Save($manifestPath)
+    
+    Write-Host "  ✓ Versão atualizada para: $Version" -ForegroundColor Green
+}
+
+# Função para criar certificado de teste
+function New-TestCertificate {
+    param([string]$OutputPath)
+    
+    $certPath = Join-Path $OutputPath "GenialAgent_TemporaryKey.pfx"
+    
+    if (Test-Path $certPath) {
+        Write-Host "  ℹ Certificado de teste já existe" -ForegroundColor Gray
+        return $certPath
+    }
+    
+    Write-Host "  Gerando certificado de teste..." -ForegroundColor Yellow
+    
+    $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=GenialHub" `
+        -KeyUsage DigitalSignature -FriendlyName "Genial Agent Development Certificate" `
+        -CertStoreLocation "Cert:\CurrentUser\My" `
+        -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}") `
+        -NotAfter (Get-Date).AddYears(2)
+    
+    $password = ConvertTo-SecureString -String "genial123" -Force -AsPlainText
+    Export-PfxCertificate -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" `
+        -FilePath $certPath -Password $password | Out-Null
+    
+    Write-Host "  ✓ Certificado criado: $certPath" -ForegroundColor Green
+    Write-Host "    Senha: genial123" -ForegroundColor Gray
+    
+    return $certPath
+}
+
+# Função para assinar pacote MSIX
+function Sign-MsixPackage {
+    param(
+        [string]$MsixPath,
+        [string]$CertPath,
+        [string]$Password
+    )
+    
+    # Procurar signtool.exe
+    $signtoolPaths = @(
+        "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe",
+        "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
+    )
+    
+    $signtool = $signtoolPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+    
+    if (-not $signtool) {
+        $sdkBin = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\" -Directory -ErrorAction SilentlyContinue |
+                  Sort-Object Name -Descending |
+                  Select-Object -First 1
+        
+        if ($sdkBin) {
+            $signtool = Join-Path $sdkBin.FullName "x64\signtool.exe"
+        }
+    }
+    
+    if (-not (Test-Path $signtool)) {
+        Write-Warning "  ⚠ signtool.exe não encontrado. Pacote não será assinado."
+        return $false
+    }
+    
+    Write-Host "  Assinando pacote..." -ForegroundColor Yellow
+    
+    & $signtool sign /fd SHA256 /a /f $CertPath /p $Password $MsixPath 2>&1 | Out-Null
+    
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "  ✓ Pacote assinado com sucesso" -ForegroundColor Green
+        return $true
+    } else {
+        Write-Warning "  ⚠ Falha ao assinar pacote"
+        return $false
+    }
+}
+
+# Função para build de uma plataforma
+function Build-Platform {
+    param(
+        [string]$PlatformName,
+        [string]$OutputRoot,
+        [string]$MakeAppxPath
+    )
+    
+    Write-Host ""
+    Write-Host "=== Build para $PlatformName ===" -ForegroundColor Cyan
+    
+    $publishDir = Join-Path $OutputRoot "app-$PlatformName"
+    $msixPath = Join-Path $OutputRoot "GenialAgent-$PlatformName-v$Version.msix"
+    
+    # Clean
+    Write-Host "  Limpando..." -ForegroundColor Yellow
+    dotnet clean -c Release -p:Platform=$PlatformName -v:quiet
+    
+    # Restore
+    Write-Host "  Restaurando pacotes..." -ForegroundColor Yellow
+    dotnet restore -v:quiet
+    
+    # Build
+    Write-Host "  Compilando..." -ForegroundColor Yellow
+    dotnet build -c Release -p:Platform=$PlatformName -v:quiet
+    
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falha ao compilar para $PlatformName"
+    }
+    
+    # Publish
+    Write-Host "  Publicando..." -ForegroundColor Yellow
+    dotnet publish -c Release -p:Platform=$PlatformName -o $publishDir --self-contained false -v:quiet
+    
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falha ao publicar para $PlatformName"
+    }
+    
+    # Criar pacote MSIX
+    if ($MakeAppxPath) {
+        Write-Host "  Criando pacote MSIX..." -ForegroundColor Yellow
+        & $MakeAppxPath pack /d $publishDir /p $msixPath /o 2>&1 | Out-Null
+        
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "  ✓ Pacote MSIX criado" -ForegroundColor Green
+            
+            # Assinar pacote
+            $certToUse = if ($CertificatePath) { $CertificatePath } else { $script:testCertPath }
+            Sign-MsixPackage -MsixPath $msixPath -CertPath $certToUse -Password $CertificatePassword | Out-Null
+            
+            # Informações do arquivo
+            $fileInfo = Get-Item $msixPath
+            $sizeMB = [math]::Round($fileInfo.Length / 1MB, 2)
+            
+            Write-Host ""
+            Write-Host "  📦 Arquivo: $($fileInfo.Name)" -ForegroundColor White
+            Write-Host "  📏 Tamanho: $sizeMB MB" -ForegroundColor White
+            Write-Host "  📍 Caminho: $msixPath" -ForegroundColor Gray
+            
+            return $msixPath
+        } else {
+            Write-Warning "  ⚠ Falha ao criar pacote MSIX"
+            return $null
+        }
+    } else {
+        Write-Host "  ℹ makeappx.exe não disponível. Arquivos publicados em: $publishDir" -ForegroundColor Gray
+        return $null
+    }
+}
+
+# ====== SCRIPT PRINCIPAL ======
+
+Show-Banner "Genial Agent - Build Completo"
+
+# Verificar pré-requisitos
+$makeAppxPath = Test-Prerequisites
+
+# Criar diretório de saída
+$outputPath = ".\publish"
+if (-not (Test-Path $outputPath)) {
+    New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
+}
+
+# Atualizar versão
+Write-Host "Atualizando versão para $Version..." -ForegroundColor Yellow
+Update-ManifestVersion -Version $Version
+
+# Criar/obter certificado
+if (-not $CertificatePath) {
+    $script:testCertPath = New-TestCertificate -OutputPath $outputPath
+} else {
+    $script:testCertPath = $CertificatePath
+}
+
+# Determinar plataformas para build
+$platforms = if ($Platform -eq "All") { @("x64", "x86", "ARM64") } else { @($Platform) }
+
+# Build para cada plataforma
+$builtPackages = @()
+foreach ($plat in $platforms) {
+    try {
+        $package = Build-Platform -PlatformName $plat -OutputRoot $outputPath -MakeAppxPath $makeAppxPath
+        if ($package) {
+            $builtPackages += $package
+        }
+    } catch {
+        Write-Host "  ✕ Erro ao compilar $plat : $_" -ForegroundColor Red
+    }
+}
+
+# Resumo final
+Show-Banner "Build Concluído!" "Green"
+
+if ($builtPackages.Count -gt 0) {
+    Write-Host "Pacotes gerados:" -ForegroundColor Cyan
+    $builtPackages | ForEach-Object {
+        Write-Host "  ✓ $_" -ForegroundColor Green
+    }
+    
+    Write-Host ""
+    Write-Host "Próximos passos:" -ForegroundColor Yellow
+    Write-Host "1. Testar instalação:" -ForegroundColor White
+    Write-Host "   .\Install-GenialAgent.ps1 -MsixPath `"$($builtPackages[0])`"" -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "2. Distribuir para clientes" -ForegroundColor White
+    Write-Host "   (Veja INSTALADOR-README.md para mais detalhes)" -ForegroundColor Gray
+} else {
+    Write-Host "Nenhum pacote MSIX foi gerado." -ForegroundColor Yellow
+    Write-Host "Arquivos publicados disponíveis em: $outputPath\app-*" -ForegroundColor Gray
+}
+
+Write-Host ""
+Write-Host "Build realizado em: $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')" -ForegroundColor Gray
+Write-Host ""

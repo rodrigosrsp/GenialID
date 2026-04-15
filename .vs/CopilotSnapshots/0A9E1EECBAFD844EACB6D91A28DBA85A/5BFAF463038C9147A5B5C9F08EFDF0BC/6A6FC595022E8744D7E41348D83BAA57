@@ -1,0 +1,137 @@
+﻿# Build-Installer.ps1
+# Script para gerar o instalador MSIX do Genial Agent
+
+param(
+    [Parameter(Mandatory=$false)]
+    [ValidateSet("x64", "x86", "ARM64")]
+    [string]$Platform = "x64",
+    
+    [Parameter(Mandatory=$false)]
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration = "Release",
+    
+    [Parameter(Mandatory=$false)]
+    [string]$OutputPath = ".\publish"
+)
+
+$ErrorActionPreference = "Stop"
+
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host " Genial Agent - Build Installer" -ForegroundColor Cyan
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "Platform: $Platform" -ForegroundColor Yellow
+Write-Host "Configuration: $Configuration" -ForegroundColor Yellow
+Write-Host "Output: $OutputPath" -ForegroundColor Yellow
+Write-Host ""
+
+# Verificar se o projeto existe
+$projectFile = "App1.csproj"
+if (-not (Test-Path $projectFile)) {
+    Write-Error "Arquivo de projeto não encontrado: $projectFile"
+    exit 1
+}
+
+# Criar diretório de saída
+if (-not (Test-Path $OutputPath)) {
+    New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
+    Write-Host "✓ Diretório de saída criado" -ForegroundColor Green
+}
+
+# Limpar build anterior
+Write-Host "Limpando build anterior..." -ForegroundColor Yellow
+dotnet clean $projectFile -c $Configuration
+
+# Restaurar pacotes NuGet
+Write-Host "Restaurando pacotes NuGet..." -ForegroundColor Yellow
+dotnet restore $projectFile
+
+# Build do projeto
+Write-Host "Compilando projeto..." -ForegroundColor Yellow
+dotnet build $projectFile -c $Configuration -p:Platform=$Platform
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Falha ao compilar o projeto"
+    exit 1
+}
+
+Write-Host "✓ Compilação concluída com sucesso" -ForegroundColor Green
+
+# Publicar aplicação
+Write-Host "Publicando aplicação..." -ForegroundColor Yellow
+$publishDir = Join-Path $OutputPath "app-$Platform"
+dotnet publish $projectFile -c $Configuration -p:Platform=$Platform -o $publishDir --self-contained false
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Falha ao publicar a aplicação"
+    exit 1
+}
+
+Write-Host "✓ Publicação concluída" -ForegroundColor Green
+
+# Gerar pacote MSIX
+Write-Host "Gerando pacote MSIX..." -ForegroundColor Yellow
+$msixPath = Join-Path $OutputPath "GenialAgent-$Platform.msix"
+
+# Usar makeappx.exe do Windows SDK
+$makeAppxPath = "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.22621.0\x64\makeappx.exe"
+
+if (-not (Test-Path $makeAppxPath)) {
+    # Tentar localizar automaticamente
+    $sdkBinPath = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\" -Directory | 
+                  Sort-Object Name -Descending | 
+                  Select-Object -First 1
+    
+    if ($sdkBinPath) {
+        $makeAppxPath = Join-Path $sdkBinPath.FullName "x64\makeappx.exe"
+    }
+}
+
+if (Test-Path $makeAppxPath) {
+    & $makeAppxPath pack /d $publishDir /p $msixPath
+    
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "✓ Pacote MSIX gerado com sucesso!" -ForegroundColor Green
+        Write-Host ""
+        Write-Host "Arquivo gerado:" -ForegroundColor Cyan
+        Write-Host "  $msixPath" -ForegroundColor White
+    } else {
+        Write-Warning "Falha ao gerar pacote MSIX. Tente usar o Visual Studio."
+    }
+} else {
+    Write-Warning "makeappx.exe não encontrado. Instale o Windows SDK."
+    Write-Host "A aplicação foi publicada em: $publishDir" -ForegroundColor Yellow
+}
+
+# Gerar certificado de teste (se não existir)
+$certPath = Join-Path $OutputPath "GenialAgent_TemporaryKey.pfx"
+if (-not (Test-Path $certPath)) {
+    Write-Host ""
+    Write-Host "Gerando certificado de teste..." -ForegroundColor Yellow
+    
+    $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=GenialHub" `
+        -KeyUsage DigitalSignature -FriendlyName "Genial Agent Test Certificate" `
+        -CertStoreLocation "Cert:\CurrentUser\My" `
+        -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+    
+    $password = ConvertTo-SecureString -String "genial123" -Force -AsPlainText
+    Export-PfxCertificate -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" `
+        -FilePath $certPath -Password $password | Out-Null
+    
+    Write-Host "✓ Certificado de teste gerado: $certPath" -ForegroundColor Green
+    Write-Host "  Senha: genial123" -ForegroundColor Yellow
+}
+
+Write-Host ""
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host " Build concluído!" -ForegroundColor Green
+Write-Host "=====================================" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "Próximos passos:" -ForegroundColor Yellow
+Write-Host "1. Assinar o pacote MSIX com o certificado" -ForegroundColor White
+Write-Host "2. Instalar o certificado no repositório de certificados confiáveis" -ForegroundColor White
+Write-Host "3. Instalar o MSIX no dispositivo de destino" -ForegroundColor White
+Write-Host ""
+Write-Host "Para assinar manualmente:" -ForegroundColor Cyan
+Write-Host "  signtool sign /fd SHA256 /a /f `"$certPath`" /p genial123 `"$msixPath`"" -ForegroundColor Gray
+Write-Host ""

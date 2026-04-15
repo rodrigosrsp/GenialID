@@ -1,0 +1,147 @@
+﻿@echo off
+REM =====================================================
+REM Copiar DLLs do WinUI/WindowsAppSDK
+REM Corrige problema do dotnet publish nao copiar DLLs nativas
+REM =====================================================
+
+title Copiar DLLs WinUI
+
+echo.
+echo =====================================================
+echo  Copiar DLLs do Windows App SDK
+echo =====================================================
+echo.
+echo Este script copia DLLs do WinUI que o dotnet publish
+echo pode nao copiar automaticamente.
+echo.
+
+cd /d "%~dp0"
+
+echo [1/3] Localizando DLLs em bin\Release...
+echo.
+
+set "BIN_DIR=bin\x64\Release\net8.0-windows10.0.19041.0\win-x64"
+set "PUBLISH_DIR=publish\app"
+
+if not exist "%BIN_DIR%" (
+    echo ERRO: Diretorio de build nao encontrado!
+    echo Execute build.cmd primeiro.
+    pause
+    exit /b 1
+)
+
+if not exist "%PUBLISH_DIR%" (
+    echo ERRO: Diretorio publish nao encontrado!
+    echo Execute build.cmd primeiro.
+    pause
+    exit /b 1
+)
+
+echo [OK] Diretorios encontrados
+echo   Origem: %BIN_DIR%
+echo   Destino: %PUBLISH_DIR%
+echo.
+
+echo [2/3] Copiando DLLs do WinUI/Windows App SDK...
+echo.
+
+set "COPIED=0"
+
+REM DLLs criticas do WinUI 3
+for %%D in (
+    "Microsoft.UI.Xaml.dll"
+    "Microsoft.Web.WebView2.Core.dll"
+    "Microsoft.Windows.ApplicationModel.DynamicDependency.dll"
+    "Microsoft.Windows.ApplicationModel.Resources.dll"
+    "Microsoft.Windows.ApplicationModel.WindowsAppRuntime.dll"
+    "Microsoft.Windows.AppLifecycle.dll"
+    "Microsoft.Windows.AppNotifications.dll"
+    "Microsoft.Windows.PushNotifications.dll"
+    "Microsoft.Windows.SDK.NET.dll"
+    "Microsoft.Windows.Security.AccessControl.dll"
+    "Microsoft.Windows.System.Power.dll"
+    "Microsoft.Windows.System.dll"
+    "Microsoft.Windows.Widgets.dll"
+    "WinRT.Runtime.dll"
+) do (
+    for /r "%BIN_DIR%" %%f in (%%D) do (
+        if exist "%%f" (
+            if not exist "%PUBLISH_DIR%\%%~nxf" (
+                copy /Y "%%f" "%PUBLISH_DIR%\" >nul
+                echo   [COPIADO] %%~nxf
+                set /a COPIED+=1
+            ) else (
+                echo   [JA EXISTE] %%~nxf
+            )
+            goto :next_dll_%%D
+        )
+    )
+    echo   [NAO ENCONTRADO] %%D
+    :next_dll_%%D
+)
+
+echo.
+echo [3/3] Copiando DLLs adicionais...
+echo.
+
+REM Copiar TODAS as outras DLLs de bin\Release que nao estao em publish
+for /r "%BIN_DIR%" %%f in (*.dll) do (
+    if not exist "%PUBLISH_DIR%\%%~nxf" (
+        copy /Y "%%f" "%PUBLISH_DIR%\" >nul 2>&1
+        if !errorLevel! EQU 0 (
+            echo   [COPIADO] %%~nxf
+            set /a COPIED+=1
+        )
+    )
+)
+
+echo.
+echo =====================================================
+echo  Copia Concluida!
+echo =====================================================
+echo.
+echo Total de arquivos copiados: %COPIED%
+echo.
+
+REM Verificar DLLs criticas
+echo Verificando DLLs criticas...
+echo.
+
+set "MISSING=0"
+
+if exist "%PUBLISH_DIR%\Microsoft.UI.Xaml.dll" (
+    echo [OK] Microsoft.UI.Xaml.dll
+) else (
+    echo [ERRO] Microsoft.UI.Xaml.dll AINDA faltando!
+    set /a MISSING+=1
+)
+
+if exist "%PUBLISH_DIR%\WinRT.Runtime.dll" (
+    echo [OK] WinRT.Runtime.dll
+) else (
+    echo [ERRO] WinRT.Runtime.dll AINDA faltando!
+    set /a MISSING+=1
+)
+
+if exist "%PUBLISH_DIR%\App1.dll" (
+    echo [OK] App1.dll
+) else (
+    echo [ERRO] App1.dll AINDA faltando!
+    set /a MISSING+=1
+)
+
+echo.
+
+if %MISSING% EQU 0 (
+    echo [OK] Todas as DLLs criticas presentes!
+    echo.
+    echo Teste agora: publish\app\App1.exe
+) else (
+    echo [ERRO] %MISSING% DLL^(s^) critica^(s^) ainda faltando!
+    echo.
+    echo SOLUCAO: O projeto pode ter problemas de compilacao.
+    echo Execute no Visual Studio ^(F5^) para ver erros detalhados.
+)
+
+echo.
+pause

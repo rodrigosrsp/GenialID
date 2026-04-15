@@ -1,0 +1,190 @@
+﻿# 🚀 Guia Rápido - Gerar Instalador do Genial Agent
+
+## Método 1: Usando Script BAT (Mais Simples) ⭐
+
+1. **Abra o PowerShell ou CMD como Administrador**
+   - Clique com botão direito no Menu Iniciar
+   - Escolha "Windows PowerShell (Admin)" ou "Terminal (Admin)"
+
+2. **Navegue até a pasta do projeto**
+   ```powershell
+   cd C:\Users\Acer\source\repos\App1
+   ```
+
+3. **Execute o script de build**
+   ```batch
+   BUILD-AND-INSTALL.bat
+   ```
+
+Pronto! O script irá:
+- ✅ Compilar o projeto
+- ✅ Gerar o pacote MSIX
+- ✅ Criar certificado de teste
+- ✅ Instalar automaticamente
+
+---
+
+## Método 2: Usando Scripts PowerShell (Mais Controle)
+
+### Passo 1: Gerar o Instalador
+```powershell
+.\Build-Installer.ps1
+```
+
+**Opções:**
+```powershell
+# Para outras plataformas
+.\Build-Installer.ps1 -Platform x86
+.\Build-Installer.ps1 -Platform ARM64
+
+# Build de Debug
+.\Build-Installer.ps1 -Configuration Debug
+```
+
+### Passo 2: Instalar
+```powershell
+.\Install-GenialAgent.ps1
+```
+
+### Passo 3 (Opcional): Desinstalar
+```powershell
+.\Uninstall-GenialAgent.ps1
+```
+
+---
+
+## Método 3: Usando Visual Studio 2022
+
+1. **Abra a solução** (`App1.sln`)
+
+2. **Configure o projeto para MSIX**
+   - Clique com botão direito no projeto
+   - Selecione "Package and Publish" > "Create App Packages"
+
+3. **Escolha o tipo de distribuição**
+   - Sideloading (para distribuição manual)
+   - Microsoft Store (para publicação na loja)
+
+4. **Configure assinatura**
+   - Crie ou selecione um certificado
+   - Visual Studio pode gerar automaticamente
+
+5. **Selecione plataformas**
+   - x64 (recomendado)
+   - x86 (opcional)
+   - ARM64 (opcional)
+
+6. **Clique em "Create"**
+
+O instalador será gerado em: `AppPackages\App1_[versão]_Test\`
+
+---
+
+## 📁 Arquivos Gerados
+
+Após executar o build, você encontrará em `.\publish\`:
+
+```
+publish/
+├── GenialAgent-x64.msix          ← Instalador principal
+├── GenialAgent_TemporaryKey.pfx  ← Certificado de teste
+├── app-x64/                      ← Arquivos publicados
+│   ├── App1.exe
+│   ├── App1.dll
+│   └── ...
+```
+
+---
+
+## 🔧 Configuração Avançada
+
+### Alterar Versão do Aplicativo
+
+Edite `Package.appxmanifest`:
+```xml
+<Identity
+  Name="GenialAgent"
+  Publisher="CN=GenialHub"
+  Version="1.0.1.0" />  ← Altere aqui
+```
+
+### Alterar Informações do Publicador
+
+Edite `Package.appxmanifest`:
+```xml
+<Properties>
+  <DisplayName>Genial Agent</DisplayName>
+  <PublisherDisplayName>Sua Empresa</PublisherDisplayName>
+  <Logo>Assets\StoreLogo.png</Logo>
+</Properties>
+```
+
+---
+
+## 📦 Distribuir para Clientes
+
+### Opção A: Instalação Manual
+Envie os arquivos:
+- `GenialAgent-x64.msix`
+- `Install-GenialAgent.ps1`
+- Instruções de instalação
+
+### Opção B: Servidor Web
+Hospede o MSIX em um servidor e crie um link de instalação:
+```html
+<a href="ms-appinstaller:?source=https://seu-site.com/GenialAgent-x64.msix">
+  Instalar Genial Agent
+</a>
+```
+
+### Opção C: Compartilhamento de Rede
+```powershell
+# No servidor
+\\servidor\compartilhamento\GenialAgent\GenialAgent-x64.msix
+
+# Nos clientes (via GPO ou script)
+Add-AppxPackage -Path "\\servidor\compartilhamento\GenialAgent\GenialAgent-x64.msix"
+```
+
+---
+
+## ❓ Problemas Comuns
+
+### "Não foi possível encontrar makeappx.exe"
+**Solução**: Instale o Windows 10/11 SDK
+- Download: https://developer.microsoft.com/windows/downloads/windows-sdk/
+
+### "O pacote não pôde ser instalado porque não está assinado"
+**Solução**: Execute `Install-GenialAgent.ps1` como Admin para instalar o certificado.
+
+### "Build falhou - erro de compilação"
+**Solução**: 
+1. Pare qualquer instância do app em execução
+2. Limpe a solução: `dotnet clean`
+3. Tente novamente
+
+---
+
+## 🎯 Checklist Final
+
+Antes de distribuir para produção:
+
+- [ ] Versão atualizada em `Package.appxmanifest`
+- [ ] Build em modo `Release`
+- [ ] Certificado de produção válido (não usar o de teste!)
+- [ ] Testado em ambiente limpo
+- [ ] Ícones e assets atualizados
+- [ ] Configurações padrão corretas em `config.toml`
+- [ ] Documentação de instalação para usuários finais
+
+---
+
+## 📞 Precisa de Ajuda?
+
+- 📧 Email: suporte@genialhub.com.br
+- 📖 Documentação completa: `INSTALADOR-README.md`
+- 🐛 Reportar bugs: GitHub Issues
+
+---
+
+**Bom trabalho! 🚀**
